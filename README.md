@@ -1,6 +1,6 @@
 # Kirjasto
 
-Yhteiset suotimet ja efektit omiin VST-syntikoihin (Kulmahiomakone, Happo, Länsi …).
+Yhteiset suotimet, efektit ja rakennuspalikat omiin VST-syntikoihin (Kulmahiomakone, Happo, Rannikko …).
 Header-only C++17 ilman JUCE-riippuvuutta: `include/`. Kirjasto yhdistää aiemman
 `filtteri`-repon ja Happon efektiketjun.
 
@@ -49,6 +49,36 @@ Katkarapu, Villapaita ja Kumiankka ajetaan sisäisesti 2× ylinäytteistettynä.
 | `kfx::Phaser` | 6 allpass-vaihetta, pyyhkäisy 200 Hz – 4 kHz, LFO isännän neljäsosista | `set(määrä, nopeusIndeksi, feedback)`, `process(x, ppq)` |
 | `kfx::Multiband` | 3 kaistaa (LR4, 150 Hz / 2,5 kHz, summautuu tasaiseksi), OTT-tyyppinen alas- ja ylöspäin kompressio kahdella nupilla | `set(puristus 0..1, kiljunta -1..1)` |
 | `kfx::Svf`, `kfx::Biquad`, `kfx::Lp1` | Rakennuspalikat: TPT-SVF (LP/BP/HP), RBJ-hylly ja -piikki, yksinapainen alipäästö | |
+
+## West Coast -palikat (`WestCoast.h`, nimiavaruus `kfx`)
+
+Alun perin [Rannikko](https://github.com/s2000591/wc)-syntikasta.
+
+| Palikka | Mitä |
+|---|---|
+| `kfx::VactrolLpg` | Lowpass gate: vaktroolimalli (syttyy noin 0,4 ms:ssa ja palautuu sitä hitaammin, mitä pimeämpi se on). Ohjaa samaan aikaan 2-napaista alipäästöä ja voimakkuutta, tilat Combi/LP/VCA. `control(fs, decay, tila)` ohjausnopeudella, `process(x, ohjaus 0..1, tila, reso)` |
+| `kfx::sinFold(x, määrä, symmetria)` | Buchla 259 -henkinen sinitaittaja. Määrä 0 palauttaa x:n sellaisenaan |
+| `kfx::Decim2` | 2×-desimaattori, sama halfband kuin `kh::Oversampler2x` mutta laskee vain nollasta poikkeavat kertoimet (noin 2× nopeampi). 4× = kaksi peräkkäin |
+| `kfx::sinPh(vaihe)` | Nopea sini vaiheesta 0..1 (virhe < 2e-4) |
+
+## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)
+
+`kfx::Riser` on Shepard–Risset-nousija: kahdeksan oktaavin välein olevaa kerrosta liukuu tasaisesti ylös tai alas. Niiden voimakkuus on Gaussin kello logaritmisella taajuusakselilla, joten kerros syntyy hiljaa alhaalta ja häipyy ylhäällä kuulumatta, ja korva kuulee loputtoman nousun. Lähteitä on kolme, ja niitä voi sekoittaa:
+
+- **sävy**: kerrosten sinit. Kirkkaus lisää kolmannen yläsävelen, jolloin väri on sahamaisempi.
+- **kohina**: kohina kerrosten kaistanpäästöjen läpi, eli loputon suhina ylös.
+- **tulo**: mikä tahansa ääni samojen kaistanpäästöjen läpi, eli loputon suodinpyyhkäisy esimerkiksi syntikkamattoon.
+
+```cpp
+#include "Riser.h"
+kfx::Riser r;
+r.prepare(sampleRate);
+//     nopeus (okt/s, − = alas)                   keskikohta Hz, leveys okt, sävy, kohina, tulo, Q, kirkkaus
+r.set(kfx::Riser::octavesPerSecond(bpm, 4.0), 600.0, 1.4, 0.0, 1.0, 0.0, 0.5, 0.0); // 1 oktaavi / 4 tahtia
+r.process(inL, inR, outL, outR); // ulos tulee pelkkä nousija; kuivan kanssa sekoitetaan itse
+```
+
+Testi (`tests/riser_test.cpp`) tarkistaa, että nousunopeus on oikea, ettei kerroksen palatessa pohjalle synny naksahdusta (ylös, alas ja 4 okt/s) ja että kohina- ja tulolähteet toimivat. Sävyn voimakkuus pysyy kierroksen ajan ±0,1 dB:n sisällä.
 
 ## Käyttö
 
@@ -178,12 +208,23 @@ Acid-linja: 138 BPM, aksentit ja slidet, accent sweep kasautuu peräkkäisillä 
 | `r08_pad_radio.mp3` | Padi radion läpi |
 | `r09_whisper_station.mp3` | Kohinatulo: kuiskaava asema |
 
+### Ikuinen nousija
+
+| Tiedosto | Mitä |
+|---|---|
+| `n01_savy_ylos.mp3` | sävy ylös, 1 oktaavi / 8 s, kirkkaus 0,6 |
+| `n02_savy_alas.mp3` | sama alas |
+| `n03_kohina_ylos.mp3` | kohina ylös, 1 oktaavi / 4 s |
+| `n04_sointu_pyyhkaisy.mp3` | sahasointu tulona: loputon suodinpyyhkäisy |
+| `n05_goa_nousu.mp3` | sävy + kohina, kapea Q, nopeampi |
+
 ## Rakentaminen
 
 ```sh
 # testit (vakaus, taajuusvaste, itseoskillointi, efektit)
 g++ -std=c++17 -O2 -Iinclude tests/stability_test.cpp -o stability_test && ./stability_test
 g++ -std=c++17 -O2 -Iinclude tests/fx_test.cpp -o fx_test && ./fx_test
+g++ -std=c++17 -O2 -Iinclude tests/riser_test.cpp -o riser_test && ./riser_test samples   # + nousijan WAV-demot
 g++ -std=c++17 -O2 -Iinclude tests/avaruusradio_test.cpp -o avaruusradio_test && ./avaruusradio_test
 g++ -std=c++17 -O2 -Iinclude tests/kumiankka_test.cpp -o kumiankka_test && ./kumiankka_test
 
