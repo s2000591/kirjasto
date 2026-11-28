@@ -1,0 +1,15 @@
+name: testit
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testit
+        run: |
+          for t in tests/*_test.cpp; do
+            n=$(basename "$t" .cpp)
+            g++ -std=c++17 -O2 -Iinclude "$t" -o "$n"
+            echo "== $n"; ./"$n" > "$n.log" 2>&1 || { cat "$n.log"; exit 1; }
+            tail -3 "$n.log"
+          done

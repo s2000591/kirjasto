@@ -1,0 +1,381 @@
+#pragma once
+// Efektit (ei JUCEa), alun perin Happon efektiketju:
+//   Dist      — särö: RAT / Overdrive / Fuzz / Taittaja / Bittimurska, 2x ylinäytteistetty,
+//               ja säröä ajava kaista (Kaista + Fokus): vain valittu kaista menee säröön,
+//               loppu kulkee puhtaana rinnalla
+//   Eq3       — Basso (low shelf), Keski (peak), Kirkkaus (high shelf)
+//   Phaser    — 6 allpass-vaihetta, LFO tahdistettu isännän tempoon
+//   Multiband — 3 kaistaa (LR4), OTT-tyyppinen alas+ylös-kompressio kahdella nupilla
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include "KhFilters.h"
+
+namespace kfx
+{
+constexpr double kPiFx = 3.14159265358979323846;
+enum DistType { dRat = 0, dOverdrive, dFuzz, dFold, dCrush, dCount };
+
+// TPT-tilamuuttujasuodin (Zavalishin): LP/BP/HP samasta ytimestä
+struct Svf
+{
+    double g = 0.1, k = 1.4142, a1 = 0, a2 = 0, a3 = 0, s1 = 0, s2 = 0;
+    void set(double fc, double q, double fs)
+    {
+        g = std::tan(kPiFx * std::clamp(fc, 5.0, 0.45 * fs) / fs);
+        k = 1.0 / q;
+        a1 = 1.0 / (1.0 + g * (g + k)); a2 = g * a1; a3 = g * a2;
+    }
+    void reset() { s1 = s2 = 0; }
+    // palauttaa lp, kirjoittaa bp ja hp
+    double tick(double x, double& bp, double& hp)
+    {
+        const double v3 = x - s2;
+        const double v1 = a1 * s1 + a2 * v3;
+        const double v2 = s2 + a2 * s1 + a3 * v3;
+        s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
+        bp = v1; hp = x - k * v1 - v2;
+        return v2;
+    }
+};
+
+// yksinapainen alipäästö
+struct Lp1
+{
+    double a = 0.5, z = 0;
+    void set(double fc, double fs) { a = 1.0 - std::exp(-2.0 * kPiFx * std::min(fc, 0.45 * fs) / fs); }
+    double tick(double x) { z += a * (x - z); return z; }
+};
+
+// ---------------------------------------------------------------------------
+class Dist
+{
+public:
+    void prepare(double fs)
+    {
+        fsBase = fs; fs2 = 2.0 * fs;
+        osU = {}; osD = {};
+        hp1 = hp2 = lpBw = lpTone = 0.0; hp1x = hp2x = 0.0;
+        dc.prepare(fs);
+        band.reset(); odHp.reset(); fzHp = {}; fzLo = {}; fzHi = {}; toneLp = {};
+        crushPh = 0; crushHold = 0;
+        set(dist, tone, mix, type, bandHz, focus);
+    }
+    static constexpr int latency() { return kh::Oversampler2x::latency(); }
+
+    void set(double distAmt, double toneAmt, double mixAmt, int t, double bandFreq, double focusAmt)
+    {
+        dist = distAmt; tone = toneAmt; mix = mixAmt; type = t; bandHz = bandFreq; focus = focusAmt;
+        // --- RAT (ennallaan)
+        gain = std::pow(10.0, (distAmt * distAmt * 62.0) / 20.0); // 1x .. ~1250x
+        aHp1 = std::exp(-2.0 * kPiFx * 60.0 / fs2);
+        aHp2 = std::exp(-2.0 * kPiFx * 1500.0 / fs2);
+        const double bw = std::clamp(900000.0 / gain, 1200.0, 0.4 * fs2);
+        aBw = 1.0 - std::exp(-2.0 * kPiFx * bw / fs2);
+        const double tf = 450.0 * std::pow(40.0, toneAmt); // 450 Hz .. 18 kHz
+        aTone = 1.0 - std::exp(-2.0 * kPiFx * std::min(tf, 0.45 * fs2) / fs2);
+        makeup = 0.55 / (1.0 + 0.15 * distAmt);
+        // --- muut tyypit
+        toneLp.set(tf, fs2);
+        odHp.set(720.0, 0.7071, fs2);
+        fzHp.set(110.0, fs2);
+        fzLo.set(500.0, fs2);
+        fzHi.set(1100.0, fs2);
+        // --- säröä ajava kaista
+        band.set(bandHz, 1.3, fs2);
+    }
+
+    float process(float x)
+    {
+        double a, b;
+        osU.upsample(x, a, b);
+        const double ya = tick(a), yb = tick(b);
+        return (float)dc.process(osD.downsample(ya, yb));
+    }
+
+private:
+    double fsBase = 48000.0, fs2 = 96000.0;
+    double dist = 0.5, tone = 0.6, mix = 0.0, bandHz = 600.0, focus = 0.0;
+    int type = dRat;
+    double gain = 1.0, makeup = 0.5;
+    double aHp1 = 0.99, aHp2 = 0.9, aBw = 0.5, aTone = 0.5;
+    double hp1 = 0, hp2 = 0, hp1x = 0, hp2x = 0, lpBw = 0, lpTone = 0;
+    kh::Oversampler2x osU, osD;
+    kh::DcBlock dc;
+    Svf band, odHp;
+    Lp1 fzHp, fzLo, fzHi, toneLp;
+    double crushPh = 0, crushHold = 0;
+
+    double rat(double x)
+    {
+        // kaksi RC-haaraa: vahvistus nousee 60 Hz:n ja 1.5 kHz:n yläpuolella
+        hp1 = aHp1 * (hp1 + x - hp1x); hp1x = x;
+        hp2 = aHp2 * (hp2 + x - hp2x); hp2x = x;
+        double v = x + (gain - 1.0) * (0.35 * hp1 + 0.65 * hp2);
+        lpBw += aBw * (v - lpBw);                    // op-ampin kaistanleveys
+        // 1N914-pari: kova mutta ei täysin terävä polvi (~0.6 V)
+        const double u = lpBw / 0.6;
+        double c = 0.6 * u / std::pow(1.0 + std::pow(std::abs(u), 4.0), 0.25);
+        lpTone += aTone * (c - lpTone);
+        return lpTone * makeup * 0.7;
+    }
+
+    // Tube Screamer -tyyppinen: vain 720 Hz:n yläpuoli säröytyy, basso kulkee puhtaana ohi
+    double overdrive(double x)
+    {
+        double bp, hp;
+        odHp.tick(x, bp, hp);
+        const double g = 1.0 + 160.0 * dist * dist;
+        const double s = (hp + 0.5 * bp) * g;
+        // epäsymmetrinen pehmeä diodipari
+        const double c = s >= 0 ? std::tanh(s) : 0.8 * std::tanh(s / 0.8);
+        const double y = 0.75 * x + 0.55 * c;
+        return 0.8 * toneLp.tick(y) / (1.0 + 0.3 * dist);
+    }
+
+    // Big Muff -tyyppinen: kaksi kovaa leikkausastetta ja keskiä kuoppaava sävysäädin
+    double fuzz(double x)
+    {
+        const double g = 3.0 + 400.0 * dist * dist;
+        double s = x * g;
+        s = s / (1.0 + std::abs(s));                 // aste 1
+        s -= fzHp.tick(s);                           // matalin basso pois ennen toista astetta
+        s = std::tanh(4.0 * s);                      // aste 2
+        // Muffin sävy: alipäästön ja ylipäästön ristiinhäivytys -> keskikuoppa
+        const double lo = fzLo.tick(s);
+        const double hi = s - fzHi.tick(s);
+        return 0.42 * (lo * (1.0 - tone) + hi * tone * 1.6);
+    }
+
+    // aaltotaittaja: sini taittaa signaalia yhä useammin
+    double fold(double x)
+    {
+        const double g = 1.0 + 14.0 * dist * dist;
+        const double y = std::sin(0.5 * kPiFx * x * g);
+        return 0.3 * toneLp.tick(y);
+    }
+
+    // bittimurska: näytetaajuuden ja bittisyvyyden pudotus (aliasointi on tarkoituksellista)
+    double crush(double x)
+    {
+        const double rate = 24000.0 * std::pow(1.0 / 16.0, dist);   // 24 kHz .. 1.5 kHz
+        crushPh += rate / fs2;
+        if (crushPh >= 1.0)
+        {
+            crushPh -= std::floor(crushPh);
+            const double bits = 12.0 - 8.0 * dist;                     // 12 .. 4 bittiä
+            const double q = std::pow(2.0, bits - 1.0);
+            crushHold = std::round(std::clamp(x * 1.4, -1.0, 1.0) * q) / q;
+        }
+        return 1.05 * toneLp.tick(crushHold);
+    }
+
+    double tick(double x)
+    {
+        if (mix <= 0.0) return x;
+        double in = x, rest = 0.0;
+        if (focus > 0.0)
+        {
+            double bp, hp;
+            band.tick(x, bp, hp);
+            // fokus: säröön menee yhä enemmän pelkkä kaista (korostettuna), loppu puhtaana rinnalle
+            in = x * (1.0 - focus) + bp * (1.0 + 2.0 * focus);
+            rest = focus * (x - bp);
+        }
+        double wet;
+        switch (type)
+        {
+            case dOverdrive: wet = overdrive(in); break;
+            case dFuzz:      wet = fuzz(in); break;
+            case dFold:      wet = fold(in); break;
+            case dCrush:     wet = crush(in); break;
+            default:         wet = rat(in); break;
+        }
+        wet += rest * 0.8;
+        return x + (wet - x) * mix;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// RBJ-biquad
+struct Biquad
+{
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    double tick(double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    void reset() { z1 = z2 = 0; }
+    void shelf(bool high, double fc, double db, double fs)
+    {
+        const double A = std::pow(10.0, db / 40.0), w = 2 * kPiFx * fc / fs, c = std::cos(w), sn = std::sin(w);
+        const double al = sn / 2 * std::sqrt(2.0), sA = 2 * std::sqrt(A) * al;
+        double B0, B1, B2, A0, A1, A2;
+        if (!high)
+        {
+            B0 = A * ((A + 1) - (A - 1) * c + sA); B1 = 2 * A * ((A - 1) - (A + 1) * c); B2 = A * ((A + 1) - (A - 1) * c - sA);
+            A0 = (A + 1) + (A - 1) * c + sA; A1 = -2 * ((A - 1) + (A + 1) * c); A2 = (A + 1) + (A - 1) * c - sA;
+        }
+        else
+        {
+            B0 = A * ((A + 1) + (A - 1) * c + sA); B1 = -2 * A * ((A - 1) + (A + 1) * c); B2 = A * ((A + 1) + (A - 1) * c - sA);
+            A0 = (A + 1) - (A - 1) * c + sA; A1 = 2 * ((A - 1) - (A + 1) * c); A2 = (A + 1) - (A - 1) * c - sA;
+        }
+        b0 = B0 / A0; b1 = B1 / A0; b2 = B2 / A0; a1 = A1 / A0; a2 = A2 / A0;
+    }
+    void peak(double fc, double q, double db, double fs)
+    {
+        const double A = std::pow(10.0, db / 40.0), w = 2 * kPiFx * fc / fs, c = std::cos(w), al = std::sin(w) / (2 * q);
+        const double A0 = 1 + al / A;
+        b0 = (1 + al * A) / A0; b1 = -2 * c / A0; b2 = (1 - al * A) / A0; a1 = -2 * c / A0; a2 = (1 - al / A) / A0;
+    }
+};
+
+class Eq3
+{
+public:
+    void prepare(double f) { fs = f; lo.reset(); mid.reset(); hi.reset(); set(gl, gm, gh); }
+    void set(double low, double m, double high)
+    {
+        gl = low; gm = m; gh = high;
+        lo.shelf(false, 120.0, gl, fs);
+        mid.peak(800.0, 0.8, gm, fs);
+        hi.shelf(true, 3500.0, gh, fs);
+        active = std::abs(gl) > 0.01 || std::abs(gm) > 0.01 || std::abs(gh) > 0.01;
+    }
+    double process(double x) { return active ? hi.tick(mid.tick(lo.tick(x))) : x; }
+
+private:
+    double fs = 48000, gl = 0, gm = 0, gh = 0;
+    bool active = false;
+    Biquad lo, mid, hi;
+};
+
+// ---------------------------------------------------------------------------
+inline double phaserQuarters(int idx)
+{
+    static const double q[] = { 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25 }; // 4 tahtia .. 1/16
+    return q[std::clamp(idx, 0, 6)];
+}
+
+class Phaser
+{
+public:
+    void prepare(double f) { fs = f; for (auto& z : s) z = 0; fb = 0; }
+    void set(double amount, int rateIdx, double feedback) { amt = amount; quarters = phaserQuarters(rateIdx); fbAmt = feedback; }
+    // ppq = isännän paikka neljäsosina tämän näytteen kohdalla
+    double process(double x, double ppq)
+    {
+        if (amt <= 0.0) return x;
+        const double ph = ppq / quarters;
+        const double lfo = 0.5 - 0.5 * std::cos(2.0 * kPiFx * (ph - std::floor(ph)));  // 0..1, alkaa alhaalta tahdin alussa
+        const double depth = 0.4 + 0.6 * amt;
+        const double fc = 200.0 * std::pow(20.0, lfo * depth + (1.0 - depth) * 0.3);  // 200 Hz .. 4 kHz
+        const double g = std::tan(kPiFx * std::min(fc, 0.45 * fs) / fs);
+        const double a = (g - 1.0) / (g + 1.0);
+        double y = x + std::tanh(fbAmt * 0.95 * fb);
+        for (auto& z : s)
+        {
+            // ensimmäisen kertaluvun allpass (TPT)
+            const double out = a * y + z;
+            z = y - a * out;
+            y = out;
+        }
+        fb = y;
+        return x + 0.5 * amt * (y - x);
+    }
+
+private:
+    double fs = 48000, amt = 0, quarters = 4, fbAmt = 0, fb = 0;
+    std::array<double, 6> s {};
+};
+
+// ---------------------------------------------------------------------------
+// 3 kaistaa Linkwitz–Riley 4 -jaoilla (150 Hz, 2.5 kHz), summautuu tasaiseksi.
+// Puristus: 0 = ohi, alussa vain alaspäin (liimaa aksentit), puolivälistä alkaen
+//           myös ylöspäin (OTT: hiljaiset hännät nousevat).
+// Kiljunta: −1 = keski ja ylä painetaan (resonanssipiikit kesyyntyvät),
+//           +1 = keski ja ylä vain ylöspäin (kirkuna ja hännät esiin).
+class Multiband
+{
+public:
+    void prepare(double f)
+    {
+        fs = f;
+        for (auto* v : { &c1, &c1l, &c1h, &c2, &c2l, &c2h, &ap, &apl, &aph }) v->reset();
+        for (auto* v : { &c1, &c1l, &c1h }) v->set(150.0, 0.7071, fs);
+        for (auto* v : { &c2, &c2l, &c2h, &ap, &apl, &aph }) v->set(2500.0, 0.7071, fs);
+        static const double att[3] = { 0.012, 0.004, 0.0015 }, rel[3] = { 0.16, 0.08, 0.05 };
+        for (int i = 0; i < 3; ++i)
+        {
+            band[i].env = 0;
+            band[i].kA = 1.0 - std::exp(-1.0 / (att[i] * fs));
+            band[i].kR = 1.0 - std::exp(-1.0 / (rel[i] * fs));
+        }
+        set(squash, scream);
+    }
+    void set(double sq, double sc)
+    {
+        squash = sq; scream = sc;
+        const double down = std::clamp(sq / 0.4, 0.0, 1.0);
+        const double up = std::clamp((sq - 0.35) / 0.65, 0.0, 1.0);
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = band[i];
+            double rd = 1.0 + 3.0 * down + 5.0 * std::clamp((sq - 0.5) / 0.5, 0.0, 1.0);
+            double upAmt = up, td = -24.0;
+            if (i > 0)
+            {
+                if (sc >= 0) { rd = 1.0 + (rd - 1.0) * (1.0 - sc); upAmt *= 1.0 + 0.5 * sc; }
+                else { rd = 1.0 + (rd - 1.0) * (1.0 - 0.8 * sc); td += 8.0 * sc; upAmt *= 1.0 + sc; }
+            }
+            b.td = td;
+            b.slopeDown = 1.0 - 1.0 / rd;
+            b.slopeUp = 0.6 * upAmt;
+            b.maxUp = 20.0 * upAmt;
+        }
+        makeup = std::pow(10.0, (4.0 * std::clamp(sq / 0.5, 0.0, 1.0) - 3.5 * up) / 20.0);
+    }
+    double process(double x)
+    {
+        if (squash <= 0.0) return x;
+        double bp, l, h, t;
+        // jako 1 (LR4 = kaksi Butterworthia sarjassa; ensimmäinen aste yhteinen)
+        l = c1.tick(x, bp, h);
+        const double low = c1l.tick(l, bp, t);
+        double hiPart; c1h.tick(h, bp, hiPart);
+        // jako 2
+        l = c2.tick(hiPart, bp, h);
+        const double mid = c2l.tick(l, bp, t);
+        double high; c2h.tick(h, bp, high);
+        // matala kaista samaan vaiheeseen jaon 2 kanssa (LR4-allpass)
+        l = ap.tick(low, bp, h);
+        const double apLo = apl.tick(l, bp, t);
+        double apHi; aph.tick(h, bp, apHi);
+        const double y = (comp(0, apLo + apHi) + comp(1, mid) + comp(2, high)) * makeup;
+        // pehmeä katto: ylöspäin nostetun hännän jälkeen tuleva nuotin alku ei piikitä
+        return y / std::sqrt(1.0 + y * y * 0.5);
+    }
+
+private:
+    struct Band { double env = 0, kA = 0.1, kR = 0.01, td = -20, slopeDown = 0, slopeUp = 0, maxUp = 0; };
+    double fs = 48000, squash = 0, scream = 0, makeup = 1;
+    Band band[3];
+    Svf c1, c1l, c1h, c2, c2l, c2h, ap, apl, aph;
+
+    double comp(int i, double x)
+    {
+        auto& b = band[i];
+        const double ax = std::abs(x);
+        b.env += (ax > b.env ? b.kA : b.kR) * (ax - b.env);
+        const double L = 20.0 * std::log10(b.env + 1e-9);
+        double g = 0.0;
+        if (L > b.td) g -= (L - b.td) * b.slopeDown;
+        const double tu = -30.0;
+        if (L < tu)
+        {
+            // hiljaisuutta ei nosteta: nosto häipyy -60 dB:n alapuolella
+            const double fade = std::clamp((L + 75.0) / 15.0, 0.0, 1.0);
+            g += std::min(b.maxUp, (tu - L) * b.slopeUp) * fade;
+        }
+        return x * std::pow(10.0, g / 20.0);
+    }
+};
+} // namespace kfx
