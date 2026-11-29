@@ -15,8 +15,8 @@
 //                  ylittää ykkösen: aggressiivinen, kirkuva itseoskillointi
 //   Vcs3           EMS VCS3: kytketty diodiporras, ohut (AC-kytketty lähtö), huojuva ja epävakaa,
 //                  itseoskilloi siniä
-//   ZPlane         E-mu Z-plane -henkinen (digitaalinen): kolmen resonanssin muodot, joiden välillä
-//                  morphataan yhdellä nupilla; viisi "kuutiota"
+//   ZPlane         E-mu Z-plane -henkinen (digitaalinen): seitsemän osan muodot, kolme akselia
+//                  (morph, taajuus, transform), sisäinen saturaatio; 11 "kuutiota"
 //   SergeVcfq      Serge Variable Q VCF: kaistanpäästöpainotteinen, Q hyvin korkealle, pingattava
 //
 // Yhteiset ominaisuudet ("aito analoginen"):
@@ -472,31 +472,49 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// E-mu Z-plane -henkinen morphaava suodin (digitaalinen, peruskellossa).
-// Jokainen "kuutio" = kaksi muotoa (3 resonanssia: taajuus, Q, dB). Morph liu'uttaa muodosta
-// toiseen (taajuus ja Q logaritmisesti), cutoff siirtää koko muotoa (1 kHz = alkuperäinen),
-// resonanssi terävöittää.
+// E-mu Z-plane -henkinen morphaava suodin (digitaalinen, peruskellossa), versio 2.
+// Seitsemän parametrista osaa (taajuus, Q, dB) kuten alkuperäisessä, kolme akselia:
+//   morph      (setMorph 0..1)     muodosta A muotoon B (taajuus ja Q logaritmisesti)
+//   taajuus    (setCutoff)         siirtää koko muotoa (1 kHz = muodon omat taajuudet); kun cutoffiksi
+//                                  annetaan soitettu nuotti, "Harmoninen kampa" seuraa yläsäveliä
+//   transform  (setResonance 0..1) piikkien ja lovien koko ja terävyys (E-mun Transform 2)
+// Drive = osien väliin pehmeä saturaatio (E-mun sisäinen karheus). Kuutio valitaan setModella.
 class ZPlane
 {
 public:
+    static constexpr int kSections = 7;
     struct Peak { double f, q, db; };
-    struct Frame { Peak p[3]; double lp; };
+    struct Frame { Peak p[kSections]; double lp; };
     struct Cube { const char* name; Frame a, b; };
-    static int numCubes() { return 5; }
+    static int numCubes() { return 11; }
     static const Cube& cube (int i)
     {
-        static const Cube c[5] = {
-            { "Vokaali A-U", { { { 800, 6, 14 }, { 1150, 7, 10 }, { 2900, 8, 8 } }, 6000 },
-                             { { { 330, 6, 14 }, { 700, 7, 10 }, { 2550, 8, 6 } }, 3500 } },
-            { "Faasari", { { { 300, 4, -24 }, { 900, 4, -24 }, { 2700, 4, -24 } }, 16000 },
-                         { { { 700, 4, -24 }, { 2100, 4, -24 }, { 6300, 4, -24 } }, 16000 } },
-            { "Kampa-kello", { { { 400, 12, 14 }, { 800, 12, 12 }, { 1200, 12, 10 } }, 8000 },
-                             { { { 400, 14, 14 }, { 1100, 14, 12 }, { 2650, 14, 10 } }, 8000 } },
-            { "Puhelin-ilma", { { { 1000, 5, 16 }, { 300, 1, -14 }, { 3200, 1.2, -14 } }, 4000 },
-                              { { { 120, 0.8, 4 }, { 3000, 0.8, 3 }, { 9000, 0.8, 8 } }, 18000 } },
-            { "Lihava basso", { { { 80, 2.5, 12 }, { 700, 1, -12 }, { 2500, 2, 6 } }, 5000 },
-                              { { { 300, 3, 15 }, { 1500, 2, -6 }, { 6000, 2, 10 } }, 12000 } } };
-        return c[std::clamp (i, 0, 4)];
+        static constexpr Peak F { 1000, 1, 0 };   // tasainen osa (ohi)
+        static const Cube c[11] = {
+            { "Vokaali A-U", { { { 800, 6, 14 }, { 1150, 7, 10 }, { 2900, 8, 8 }, F, F, F, F }, 6000 },
+                             { { { 330, 6, 14 }, { 700, 7, 10 }, { 2550, 8, 6 }, F, F, F, F }, 3500 } },
+            { "Faasari", { { { 300, 4, -24 }, { 900, 4, -24 }, { 2700, 4, -24 }, F, F, F, F }, 16000 },
+                         { { { 700, 4, -24 }, { 2100, 4, -24 }, { 6300, 4, -24 }, F, F, F, F }, 16000 } },
+            { "Kampa-kello", { { { 400, 12, 14 }, { 800, 12, 12 }, { 1200, 12, 10 }, F, F, F, F }, 8000 },
+                             { { { 400, 14, 14 }, { 1100, 14, 12 }, { 2650, 14, 10 }, F, F, F, F }, 8000 } },
+            { "Puhelin-ilma", { { { 1000, 5, 16 }, { 300, 1, -14 }, { 3200, 1.2, -14 }, F, F, F, F }, 4000 },
+                              { { { 120, 0.8, 4 }, { 3000, 0.8, 3 }, { 9000, 0.8, 8 }, F, F, F, F }, 18000 } },
+            { "Lihava basso", { { { 80, 2.5, 12 }, { 700, 1, -12 }, { 2500, 2, 6 }, F, F, F, F }, 5000 },
+                              { { { 300, 3, 15 }, { 1500, 2, -6 }, { 6000, 2, 10 }, F, F, F, F }, 12000 } },
+            // --- v2: seitsemän osan muodot
+            { "Vesipisara", { { { 300, 2, 10 }, { 900, 3, 6 }, { 2000, 2, 0 }, { 80, 4, 0 }, { 160, 4, 0 }, { 6000, 6, 0 }, { 10000, 6, 0 } }, 9000 },
+                            { { { 320, 5, -18 }, { 2000, 9, 15 }, { 6000, 9, 14 }, { 80, 5, -18 }, { 160, 5, -18 }, { 10000, 9, 12 }, { 4000, 2, -6 } }, 18000 } },
+            { "Metallikello", { { { 410, 16, 12 }, { 1130, 16, 11 }, { 1870, 16, 10 }, { 2710, 16, 9 }, { 3950, 16, 8 }, { 5300, 16, 7 }, { 7600, 16, 6 } }, 12000 },
+                              { { { 520, 18, 12 }, { 1410, 18, 11 }, { 2600, 18, 10 }, { 3500, 18, 9 }, { 5900, 18, 8 }, { 8100, 18, 7 }, { 11000, 18, 6 } }, 16000 } },
+            { "Dissonanssi", { { F, F, F, F, F, F, F }, 18000 },
+                             { { { 1000, 12, 12 }, { 1059, 12, 12 }, { 1414, 12, 11 }, { 2120, 12, 10 }, { 2245, 12, 10 }, { 3000, 12, 9 }, { 4240, 12, 8 } }, 14000 } },
+            { "Harmoninen kampa", { { { 1000, 10, 12 }, { 2000, 10, 12 }, { 3000, 10, 11 }, { 4000, 10, 11 }, { 5000, 10, 10 }, { 6000, 10, 10 }, { 7000, 10, 9 } }, 12000 },
+                                  { { { 1000, 10, 12 }, { 3000, 10, 12 }, { 5000, 10, 11 }, { 7000, 10, 11 }, { 9000, 10, 10 }, { 11000, 10, 10 }, { 13000, 10, 9 } }, 16000 } },
+            { "Partatera", { { { 90, 1.5, 6 }, { 700, 1, -15 }, { 2500, 14, 16 }, { 4000, 14, 14 }, { 6500, 14, 12 }, { 300, 2, -4 }, F }, 14000 },
+                           { { { 90, 1.5, 4 }, { 400, 1, -15 }, { 1200, 18, 18 }, { 3000, 18, 16 }, { 5000, 18, 14 }, { 8000, 6, 6 }, F }, 16000 } },
+            { "Radiokaaos", { { { 1200, 3, 18 }, { 200, 0.7, -24 }, { 5000, 0.7, -24 }, { 2400, 6, 8 }, { 700, 8, 6 }, F, F }, 4500 },
+                            { { { 150, 1, 6 }, { 9000, 1.2, 8 }, { 2000, 3, -10 }, { 600, 2, 3 }, { 4500, 4, 5 }, F, F }, 18000 } } };
+        return c[std::clamp (i, 0, 10)];
     }
 
     void prepare (double sampleRate, uint32_t = 1) { fs = sampleRate; reset(); ctl = 0; }
@@ -504,7 +522,7 @@ public:
     void setCutoff (double hz) { cutoff = hz; }
     void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
     void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
-    void setMode (int c) { cubeIdx = std::clamp (c, 0, 4); }
+    void setMode (int c) { cubeIdx = std::clamp (c, 0, numCubes() - 1); }
     void setMorph (double m) { morph = std::clamp (m, 0.0, 1.0); }
     void setAnalog (double) {}
     static constexpr int latency() { return 0; }
@@ -512,8 +530,13 @@ public:
     float process (float x, double fmOct = 0.0)
     {
         if (--ctl <= 0 || fmOct != 0.0) { ctl = 16; update (fmOct); }
+        const double sat = 1.0 + 3.0 * drive;
         double y = x * (1.0 + 2.0 * drive);
-        for (auto& b : bq) y = b.tick (y);
+        for (int i = 0; i < nActive; ++i)
+        {
+            y = bq[(size_t) i].tick (y);
+            if (drive > 0.0) y = an::tanhF (y * sat * 0.5) / (sat * 0.5);   // osien välinen karheus
+        }
         y = lp.lp (y);
         return (float) (1.2 * an::tanhF (y / 1.2) / (1.0 + drive));
     }
@@ -531,24 +554,32 @@ private:
             b0 = (1 + al * A) / a0; b1 = -2 * c / a0; b2 = (1 - al * A) / a0; a1 = -2 * c / a0; a2 = (1 - al / A) / a0;
         }
     };
-    std::array<Bq, 3> bq;
+    std::array<Bq, kSections> bq;
     an::Tpt1 lp;
     double fs = 48000, cutoff = 1000, res = 0.3, drive = 0, morph = 0;
-    int cubeIdx = 0, ctl = 0;
+    int cubeIdx = 0, ctl = 0, nActive = kSections;
 
     void update (double fmOct)
     {
         const auto& C = cube (cubeIdx);
         const double shift = std::log2 (std::max (20.0, cutoff) / 1000.0) + fmOct;
         const double qMul = 0.5 + 2.5 * res;
-        for (int i = 0; i < 3; ++i)
+        const double dbMul = 0.6 + 0.8 * res;
+        int n = 0;
+        for (int i = 0; i < kSections; ++i)
         {
             const auto& A = C.a.p[i]; const auto& B = C.b.p[i];
+            if (A.db == 0.0 && B.db == 0.0) continue;        // tasainen osa molemmissa: ohitetaan
             const double f = std::exp2 (std::log2 (A.f) * (1 - morph) + std::log2 (B.f) * morph + shift);
             const double q = std::exp2 (std::log2 (A.q) * (1 - morph) + std::log2 (B.q) * morph) * qMul;
-            const double db = (A.db * (1 - morph) + B.db * morph) * (0.6 + 0.8 * res);
-            bq[(size_t) i].peak (f, q, db, fs);
+            const double db = (A.db * (1 - morph) + B.db * morph) * dbMul;
+            // Nyquistin yli menevä osa vaimennetaan (ei ohiteta: osien järjestys ja tila pysyvät)
+            const double fade = f > 0.4 * fs ? std::max (0.0, 1.0 - (f - 0.4 * fs) / (0.05 * fs)) : 1.0;
+            bq[(size_t) n].peak (f, q, db * fade, fs);
+            ++n;
         }
+        if (n < nActive) for (int i = n; i < nActive; ++i) bq[(size_t) i].reset();
+        nActive = n;
         const double lpf = std::exp2 (std::log2 (C.a.lp) * (1 - morph) + std::log2 (C.b.lp) * morph + shift);
         lp.set (an::gOf (lpf, fs));
     }

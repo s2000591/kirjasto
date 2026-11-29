@@ -175,5 +175,43 @@ int main(int argc, char** argv)
             b.push_back(f->process(i < 20 ? 0.3f : 0.0f)); }
         writeWav(dir + "/c18_vcs3_avaruus.wav", b);
     }
+    // 3) Z-plane 2: uudet kuutiot liikkeessä
+    {   // Vesipisara: kohinaiskut, morph laskee jokaisella iskulla (BroadRes-henkinen pisara)
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(5); z->setResonance(0.8);
+        std::mt19937 rng(3); std::uniform_real_distribution<double> U(-1, 1);
+        const double step = 60.0 / 140.0 / 4.0; const double cuts[8] = { 1000, 0, 1500, 700, 0, 2000, 1000, 0 };
+        Buf b; for (int i = 0; i < (int)(8 * FS); ++i) { const double t = i / FS; const int st = (int)(t / step); const double tin = t - st * step;
+            const double c = cuts[st % 8]; const double x = c > 0 ? U(rng) * std::exp(-tin / 0.006) : 0.0;
+            z->setCutoff(c > 0 ? c : 1000); z->setMorph(std::exp(-tin / 0.05)); b.push_back(z->process((float)x)); }
+        writeWav(dir + "/z01_vesipisara.wav", b);
+    }
+    {   // Metallikello: padi, morph liikkuu hitaasti
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(6); z->setResonance(0.7); z->setDrive(0.2);
+        auto b = pad([z](float x, double, double tt) { z->setCutoff(700); z->setMorph(0.5 - 0.5 * std::cos(2 * kPi * tt / 4.0)); return z->process(x); }, 8.0);
+        writeWav(dir + "/z02_metallikello.wav", b);
+    }
+    {   // Dissonanssi: tasaisesta riitasointuun ja takaisin
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(7); z->setResonance(0.8);
+        auto b = pad([z](float x, double, double tt) { z->setCutoff(600); z->setMorph(0.5 - 0.5 * std::cos(2 * kPi * tt / 8.0)); return z->process(x); }, 8.0);
+        writeWav(dir + "/z03_dissonanssi.wav", b);
+    }
+    {   // Harmoninen kampa: cutoff seuraa nuottia, morph kaikista yläsävelistä parittomiin
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(8); z->setResonance(0.8);
+        const double step = 1.0; const double nts[8] = { 0, 3, 7, 5, 0, -2, 3, 0 };
+        Saw saw; Buf b; for (int i = 0; i < (int)(8 * FS); ++i) { const double t = i / FS; const int st = (int)(t / step);
+            const double f = 110.0 * std::pow(2.0, nts[st % 8] / 12.0); saw.setFreq(f); z->setCutoff(f);
+            z->setMorph(0.5 - 0.5 * std::cos(2 * kPi * t / 2.0)); b.push_back(z->process((float)(0.3 * saw.next()))); }
+        writeWav(dir + "/z04_harmoninen_kampa.wav", b);
+    }
+    {   // Partaterä: acid-linja, suodinverho ohjaa morphia, drive
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(9); z->setResonance(0.75); z->setDrive(0.4);
+        auto b = acidLine([z](float x, double cut, double) { z->setCutoff(600); z->setMorph(std::clamp(std::log2(cut / 180.0) / 6.0, 0.0, 1.0)); return z->process(x); }, 8.0);
+        writeWav(dir + "/z05_partatera.wav", b);
+    }
+    {   // Radiokaaos: padi, morph nopeasti edestakaisin
+        auto z = std::make_shared<ZPlane>(); z->prepare(FS); z->setMode(10); z->setResonance(0.7); z->setDrive(0.3);
+        auto b = pad([z](float x, double, double tt) { z->setCutoff(1000); z->setMorph(0.5 + 0.5 * std::sin(2 * kPi * 0.7 * tt)); return z->process(x); }, 8.0);
+        writeWav(dir + "/z06_radiokaaos.wav", b);
+    }
     return 0;
 }

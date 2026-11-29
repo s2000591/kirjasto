@@ -78,6 +78,28 @@ int main()
         const double a = at(0.0, 800) - at(1.0, 800);
         check(a > 6, "Z-plane: morph A -> U siirtää 800 Hz:n formanttia (" + std::to_string(a) + " dB)");
     }
+    { // Z-plane 2: kaikki kuutiot vakaita (morph ja drive liikkuvat), Dissonanssi A tasainen, Harmoninen kampa seuraa nuottia
+        bool ok = true; double worst = 0;
+        for (int c = 0; c < ZPlane::numCubes(); ++c)
+        {
+            ZPlane z; z.prepare(FS); z.setMode(c); z.setResonance(1.0); z.setDrive(1.0); z.setCutoff(500);
+            for (int i = 0; i < 48000; ++i)
+            {
+                z.setMorph(0.5 + 0.5 * std::sin(i * 0.0005));
+                const float y = z.process((float)(0.9 * ((i % 200) < 100 ? 1 : -1)), 2.0 * std::sin(i * 0.001));
+                ok &= std::isfinite(y); worst = std::max(worst, (double)std::abs(y));
+            }
+        }
+        check(ok && worst < 2.0, "Z-plane 2: kaikki " + std::to_string(ZPlane::numCubes()) + " kuutiota vakaita (huippu " + std::to_string(worst) + ")");
+        auto gainAt = [](int cube, double morph, double cut, double freq) {
+            ZPlane z; z.prepare(FS); z.setMode(cube); z.setResonance(0.5); z.setCutoff(cut); z.setMorph(morph);
+            double e = 0; for (int i = 0; i < 24000; ++i) { const float y = z.process((float)(0.05 * std::sin(2 * kPi * freq * i / FS))); if (i > 12000) e += y * y; }
+            return 10 * std::log10(e / 12000 / (0.05 * 0.05 / 2) + 1e-20); };
+        double flat = 0; for (double f : { 200.0, 1000.0, 3000.0 }) flat = std::max(flat, std::abs(gainAt(7, 0.0, 1000, f)));
+        check(flat < 1.0, "Z-plane Dissonanssi: morph 0 on tasainen (poikkeama " + std::to_string(flat) + " dB)");
+        const double onH = gainAt(8, 0.0, 220, 660), offH = gainAt(8, 0.0, 220, 550);
+        check(onH > offH + 10, "Z-plane Harmoninen kampa: cutoff = nuotti 220 Hz korostaa 3. yläsäveltä (" + std::to_string(onH) + " vs " + std::to_string(offH) + " dB)");
+    }
     { // verhonseuraaja: kova tulo -> iso siirto, hiljaisuus -> palaa
         EnvFollower e; e.prepare(FS); e.set(3, 100, 0.8, 4.0);
         double loud = 0; for (int i = 0; i < 9600; ++i) loud = e.process(0.8 * std::sin(i * 0.05));

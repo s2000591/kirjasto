@@ -138,7 +138,7 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 | `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi |
 | `kh::SteinerParker` | Steiner-Parker Synthacon | Diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen: aggressiivinen, kirkuva itseoskillointi. LP/BP/HP |
 | `kh::Vcs3` | EMS VCS3 | Kytketty diodiporras, AC-kytketty ohut lähtö, tavallista suurempi ajelehtiminen, itseoskilloi siniä |
-| `kh::ZPlane` | E-mu Z-plane (Morpheus) | Digitaalinen: kolmen resonanssin muodot, joiden välillä morphataan (`setMorph`). Viisi kuutiota (`setMode`): Vokaali A-U, Faasari, Kampa-kello, Puhelin-ilma, Lihava basso |
+| `kh::ZPlane` | E-mu Z-plane (Morpheus) | Digitaalinen, versio 2: seitsemän parametrista osaa ja kolme akselia: **morph** (`setMorph`), **taajuus** (`setCutoff`; kun cutoffiksi annetaan soitettu nuotti, Harmoninen kampa seuraa yläsäveliä) ja **transform** (`setResonance`: piikkien ja lovien koko). Drive = osien välinen saturaatio (E-mun karheus). 11 kuutiota (`setMode`): Vokaali A-U, Faasari, Kampa-kello, Puhelin-ilma, Lihava basso, Vesipisara, Metallikello, Dissonanssi, Harmoninen kampa, Partaterä, Radiokaaos |
 | `kh::SergeVcfq` | Serge Variable Q VCF | Kaistanpäästöpainotteinen, Q 0,5–200, `ping()` soittaa suodinta kuin resonaattoria. BP/LP/HP/lovi |
 | `kh::EnvFollower` | Mu-Tron III | Verhonseuraaja, joka antaa cutoffin siirron oktaaveina (myös alaspäin) |
 | `kh::ClassicFilter` | kaikki yllä | Tyyppivalitsin (`setType`, järjestys pysyvä) ja `set(cutoff, reso, drive, tila, morph, analogisuus)` |
@@ -227,6 +227,7 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
 
+- **Z-plane 2**: seitsemän osaa, kolme akselia, sisäinen saturaatio ja kuusi uutta kuutiota (näytteet `z*`).
 - **Klassikkosuotimet** (`Classics.h`): Moog, SEM, MS-20, IR3109, Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane,
   Serge VCFQ + Mu-Tron-verhonseuraaja ja audio-FM kaikille. Näytteet `c*`.
 - Uudet efektit `kfx::Exciter` (sihinä) ja `kfx::Ensemble` (kuoro, massiivisuus).
@@ -331,6 +332,12 @@ Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane (morph liukuu), Serge (LP).
 | `c16_mutron_autowah.mp3` | Verhonseuraaja + Steiner-Parker BP: autowah |
 | `c17_moog_audio_fm.mp3` | Moogin cutoffia moduloidaan nuotin taajuudella |
 | `c18_vcs3_avaruus.mp3` | VCS3 itseoskilloi ja ajelehtii |
+| `z01_vesipisara.mp3` | Z-plane Vesipisara: kohinaiskut, morph laskee jokaisella iskulla |
+| `z02_metallikello.mp3` | Z-plane Metallikello: epäharmoniset piikit liukuvat padilla |
+| `z03_dissonanssi.mp3` | Z-plane Dissonanssi: tasaisesta riitasointuun ja takaisin |
+| `z04_harmoninen_kampa.mp3` | Z-plane Harmoninen kampa: cutoff seuraa nuottia, morph kaikista yläsävelistä parittomiin |
+| `z05_partatera.mp3` | Z-plane Partaterä: acid-linja, suodinverho ohjaa morphia |
+| `z06_radiokaaos.mp3` | Z-plane Radiokaaos: kapeasta radiosta leveään ja takaisin |
 
 ### Ikuinen nousija
 
