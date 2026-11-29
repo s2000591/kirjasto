@@ -175,6 +175,19 @@ r.process(inL, inR, outL, outR); // ulos tulee pelkkä nousija; kuivan kanssa se
 
 Testi (`tests/riser_test.cpp`) tarkistaa, että nousunopeus on oikea, ettei kerroksen palatessa pohjalle synny naksahdusta (ylös, alas ja 4 okt/s) ja että kohina- ja tulolähteet toimivat. Sävyn voimakkuus pysyy kierroksen ajan ±0,1 dB:n sisällä.
 
+## Rumpupalikat (`Drums.h`, nimiavaruus `kdrum`)
+
+Alun perin Pum-rumpusyntikasta. Ei JUCEa.
+
+| Palikka | Mitä tekee |
+|---|---|
+| `NoiseGen` | kahdeksan kohinatyyppiä samalla tasolla (tehollisarvo ~0,3): valkoinen, vaaleanpunainen, ruskea, **velvet** (yksi satunnaismerkkinen impulssi jaksoa kohti, terävä ja rapiseva), **rätinä** (pöly), **metalli** (808-hatin kuusi polyBLEP-kanttiaaltoa epäharmonisin suhtein), **NES-LFSR** pitkä ja lyhyt (lyhyt = 93 askeleen jakso, sävyllinen). `init(tyyppi, fs, siemen, velvetHz, rätinäHz, metalliHz, lfsrHz)`, `tick()` |
+| `EnvPts`, `evalEnv`, `EnvTable` | piirrettävä murtoviivaverho: enintään 16 pistettä, jokaisella segmentillä käyrä (c > 0 = nopea muutos alussa, c < 0 = hidas). `EnvTable` = 256 askeleen taulukko äänisäikeeseen |
+| `Crush` | bittimurska + näytetaajuuden pudotus (16 bittiä ja täysi taajuus = ohi) |
+| `SmallRoom` | lyhyt neljän viiveen FDN-huone (koko, tummuus), portitettavaksi tai sellaisenaan |
+| `DelayLine` | lyhyt viivelinja (kampa, Haas, viivekompensointi) |
+| `Rng` | toistettava xorshift-satunnaisluku |
+
 ## Käyttö
 
 ```cpp
@@ -226,6 +239,8 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
+
+- `Drums.h` (uusi): Pumin kohinalähteet, piirrettävä verho, murska, pieni huone ja viivelinja.
 
 - **Z-plane 2**: seitsemän osaa, kolme akselia, sisäinen saturaatio ja kuusi uutta kuutiota (näytteet `z*`).
 - **Klassikkosuotimet** (`Classics.h`): Moog, SEM, MS-20, IR3109, Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane,
