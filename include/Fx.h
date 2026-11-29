@@ -219,7 +219,7 @@ private:
         s = pd.mfLp2.tick(std::tanh(10.0 * pd.mfHp2.tick(s)));
         const double lo = pd.mfToneLp.tick(s);
         const double hi = s - pd.mfToneHp.tick(s);
-        return 0.53 * ((1.0 - tone) * lo + tone * 1.25 * hi);
+        return 0.375 * ((1.0 - tone) * lo + tone * 1.25 * hi);
     }
     double ds1(double x)
     {
@@ -263,7 +263,7 @@ private:
         double bp, hp;
         pd.hmLow.tick(c, bp, hp);  c += hmLowA * bp * pd.hmLow.k;
         pd.hmHigh.tick(c, bp, hp); c += hmHighA * bp * pd.hmHigh.k;
-        return 0.15 * pd.hmTop.tick(c);
+        return 0.106 * pd.hmTop.tick(c);
     }
     double klon(double x)
     {
