@@ -26,6 +26,12 @@ NaN/inf-vahti (rikkinäinen näyte → hiljaisuus ja tilat nollaan) → DC-esto 
 limitteri (katto −1 dBFS, välitön isku, ~80 ms palautuminen, yhteinen vahvistus molemmille
 kanaville) → kova leikkuri ±1.0. Käyttö: `prepare(fs)`, `process(l, r, n)`.
 
+## Käyttöliittymä (`ui/Tooltip.h`, nimiavaruus `kh::ui`, vaatii JUCEn)
+
+Isompi tooltip (17 pt, enintään 520 px leveä, vasemmalle tasattu). Kirjaston ainoa JUCEa
+käyttävä tiedosto: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::drawTooltip`
+(ohje tiedoston alussa).
+
 ## Suotimet (`KhFilters.h`, `AvaruusradioFilter.h`, nimiavaruus `kh`)
 
 | Luokka | Esikuva | Luonne |
