@@ -51,12 +51,28 @@ Katkarapu, Villapaita ja Kumiankka ajetaan sisäisesti 2× ylinäytteistettynä.
 
 | Luokka | Mitä | Säätimet |
 |---|---|---|
-| `kfx::Dist` | Särö, 2× ylinäytteistetty: **RAT**, **Overdrive** (Tube Screamer: vain 720 Hz:n yläpuoli säröytyy), **Fuzz** (Big Muff: kaksi astetta ja keskikuoppa), **Taittaja** (sinitaittaja), **Bittimurska** (näytetaajuus ja bitit alas). Lisäksi **säröä ajava kaista**: Fokus ohjaa vain kaistan (korostettuna) säröön, ja loppu kulkee puhtaana rinnalla | `set(särö, sävy, mix, tyyppi, kaistaHz, fokus)`, viive `Dist::latency()` |
+| `kfx::Dist` | Särö, 2× ylinäytteistetty: **RAT**, **Overdrive** (Tube Screamer: vain 720 Hz:n yläpuoli säröytyy), **Fuzz** (Big Muff: kaksi astetta ja keskikuoppa), **Taittaja** (sinitaittaja), **Bittimurska** (näytetaajuus ja bitit alas) sekä pedaalimallit (alla). Lisäksi **säröä ajava kaista**: Fokus ohjaa vain kaistan (korostettuna) säröön, ja loppu kulkee puhtaana rinnalla | `set(särö, sävy, mix, tyyppi, kaistaHz, fokus)`, viive `Dist::latency()`, nimet `distTypeName(t)` |
 | `kfx::Eq3` | Low shelf 120 Hz, keski 800 Hz, high shelf 3,5 kHz. Täysin ohi, kun kaikki ovat 0 dB | `set(basso, keski, kirkkaus)` (dB) |
 | `kfx::Phaser` | 6 allpass-vaihetta, pyyhkäisy 200 Hz – 4 kHz, LFO isännän neljäsosista | `set(määrä, nopeusIndeksi, feedback)`, `process(x, ppq)` |
 | `kfx::Multiband` | 3 kaistaa (LR4, 150 Hz / 2,5 kHz, summautuu tasaiseksi), OTT-tyyppinen alas- ja ylöspäin kompressio kahdella nupilla | `set(puristus 0..1, kiljunta -1..1)` |
 | `kfx::Spring` | Jousikaiku (Easelin henkeen): dispersio-allpassit viiveen silmukassa, stereo | `process(l, r, määrä)`: lisää kaiun, kuiva säilyy |
 | `kfx::Svf`, `kfx::Biquad`, `kfx::Lp1` | Rakennuspalikat: TPT-SVF (LP/BP/HP), RBJ-hylly ja -piikki, yksinapainen alipäästö | |
+
+### Pedaalimallit (`kfx::Dist`)
+
+Kytkentöjen suotimet (kulmataajuudet komponenttiarvoista) ja leikkaustapa, tasot säädetty korvalla
+noin RATin tasolle. Uudet tyypit lisätään aina listan loppuun, joten vanhat numerot pysyvät.
+
+| Tyyppi | Esikuva | Mitä mallissa on | Sävy-nuppi |
+|---|---|---|---|
+| `dTs808` | Ibanez TS808 | Diodit op-ampin takaisinkytkennässä (pehmeä, kompressoiva), vahvistus vain 720 Hz:n yläpuolella eli basso kulkee puhtaana, 51 pF tummentaa drivea nostettaessa | 723 Hz:n sävyverkko → diskantti |
+| `dMuff` | EHX Big Muff Pi | Kaksi transistorileikkuria peräkkäin, 470 pF:n tummennus | 400 Hz LP / 1,2 kHz HP ristiin: keskellä syvä keskikuoppa |
+| `dDs1` | Boss DS-1 | Diskanttia korostava transistoriesiaste, kovat diodit maahan | 234 Hz / 1 kHz ristiin |
+| `dDistPlus` | MXR Distortion+ | 741 (kaista kapenee vahvistuksella), vahvistus 720 Hz:n yläpuolella, germaniumdiodit maahan | alipäästö |
+| `dFuzzFace` | Dallas Arbiter Fuzz Face | Valtava vahvistus, epäsymmetrinen leikkaus (parilliset yläsävelet) | **Bias**: alhaalla hiljaiset kohdat pätkivät ja rätisevät |
+| `dOctavia` | Tycobrahe Octavia | Tasasuuntaus nostaa oktaavin, perään fuzz | alipäästö |
+| `dHm2` | Boss HM-2 | Kaksi kovaa leikkausastetta | nostaa yhtä aikaa 100 Hz:n ja 1,4 kHz:n aluetta ("moottorisaha") |
+| `dKlon` | Klon Centaur | Puhdas signaali sekoitetaan germaniumleikattuun; särön kasvaessa puhdasta vähemmän | diskantti |
 
 ## West Coast -palikat (`WestCoast.h`, nimiavaruus `kfx`)
 
@@ -170,6 +186,8 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
 
+- **Pedaalimallit** `kfx::Dist`iin: TS808, Big Muff, DS-1, Distortion+, Fuzz Face, Octavia, HM-2, Klon.
+  Vanhat tyypit tavu tavulta ennallaan.
 - Uudet: `SafetyChain.h` (syntikoiden yhteinen turvaketju), `Resonators.h` (kielimalli, moodisuhteet,
   modaali- ja kieliresonaattori efekteinä), `pll/` (porrassuodin ja PLL-ydin, kopio pll-reposta),
   `radio/InterstellarRadio.h` (kopio radio-reposta). Testit jokaiselle.

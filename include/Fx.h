@@ -1,6 +1,8 @@
 #pragma once
 // Efektit (ei JUCEa), alun perin Happon efektiketju:
-//   Dist      — särö: RAT / Overdrive / Fuzz / Taittaja / Bittimurska, 2x ylinäytteistetty,
+//   Dist      — särö: RAT / Overdrive / Fuzz / Taittaja / Bittimurska ja pedaalimallit
+//               TS808 / Big Muff / DS-1 / Distortion+ / Fuzz Face / Octavia / HM-2 / Klon,
+//               2x ylinäytteistetty,
 //               ja säröä ajava kaista (Kaista + Fokus): vain valittu kaista menee säröön,
 //               loppu kulkee puhtaana rinnalla
 //   Eq3       — Basso (low shelf), Keski (peak), Kirkkaus (high shelf)
@@ -16,7 +18,15 @@
 namespace kfx
 {
 constexpr double kPiFx = 3.14159265358979323846;
-enum DistType { dRat = 0, dOverdrive, dFuzz, dFold, dCrush, dCount };
+// Uudet tyypit lisätään aina loppuun (tallennetut presetit viittaavat numeroon).
+enum DistType { dRat = 0, dOverdrive, dFuzz, dFold, dCrush,
+                dTs808, dMuff, dDs1, dDistPlus, dFuzzFace, dOctavia, dHm2, dKlon, dCount };
+inline const char* distTypeName(int t)
+{
+    static const char* n[] = { "RAT", "Overdrive", "Fuzz", "Taittaja", "Bittimurska",
+                               "TS808", "Big Muff", "DS-1", "Distortion+", "Fuzz Face", "Octavia", "HM-2", "Klon" };
+    return (t >= 0 && t < dCount) ? n[t] : "?";
+}
 
 // TPT-tilamuuttujasuodin (Zavalishin): LP/BP/HP samasta ytimestä
 struct Svf
@@ -49,7 +59,46 @@ struct Lp1
     double tick(double x) { z += a * (x - z); return z; }
 };
 
+// yksinapainen ylipäästö (x - alipäästö)
+struct Hp1
+{
+    Lp1 lp;
+    void set(double fc, double fs) { lp.set(fc, fs); }
+    double tick(double x) { return x - lp.tick(x); }
+};
+
+// Diodileikkurit
+//   clipGround: diodipari maahan sarjavastuksen perässä (RAT, DS-1, Distortion+, Klon):
+//               lineaarinen kynnykseen asti, sitten vaakaan; n = polven terävyys
+//   clipFeedback: diodit vahvistimen takaisinkytkennässä (Tube Screamer): kasvaa vielä
+//               kynnyksen yli logaritmisesti, pehmeä ja kompressoiva
+inline double clipGround(double x, double th, double n)
+{
+    const double u = x / th;
+    return th * u / std::pow(1.0 + std::pow(std::abs(u), n), 1.0 / n);
+}
+inline double clipFeedback(double x, double th) { return th * std::asinh(x / th); }
+
 // ---------------------------------------------------------------------------
+// Särö. Pedaalimallit seuraavat alkuperäisten kytkentöjen suotimia (kulmataajuudet
+// komponenttiarvoista) ja leikkaustapaa, ja tasot on lopuksi säädetty korvalla:
+//   TS808       Tube Screamer: diodit op-ampin takaisinkytkennässä, vain 720 Hz:n yläpuoli
+//               vahvistuu (basso kulkee puhtaana), takaisinkytkennän 51 pF:n kondensaattori
+//               tummentaa sitä enemmän mitä enemmän driveä, 723 Hz:n sävyverkko + diskantti
+//   Big Muff    Big Muff Pi: kaksi peräkkäistä transistorileikkuria (diodit takaisinkytkennässä,
+//               470 pF tummentaa), passiivinen sävy: 400 Hz alipäästö ja 1,2 kHz ylipäästö
+//               ristiin -> syvä keskikuoppa sävyn keskellä
+//   DS-1        Boss DS-1: transistoriesiaste korostaa diskanttia, op-amp, kovat diodit maahan,
+//               sävy 234 Hz / 1 kHz ristiin (keskikuoppa), RATia kirkkaampi ja ohuempi
+//   Distortion+ MXR: 741-op-amp (hidas: kaista kapenee vahvistuksen kasvaessa), vahvistus
+//               vain 720 Hz:n yläpuolella, germaniumdiodit maahan (pehmeä polvi ~0.3 V)
+//   Fuzz Face   kaksi transistoria, valtava vahvistus ja epäsymmetrinen leikkaus (parilliset
+//               yläsävelet). Sävy = Bias: alhaalla ääni pätkii ja rätisee hiljaisissa kohdissa
+//   Octavia     tasasuuntaus nostaa oktaavin, perään fuzz -> metallinen, soiva kirkuna
+//   HM-2        Boss Heavy Metal: kaksi kovaa leikkausastetta ja raju EQ: sävy nostaa yhtä aikaa
+//               bassoa (100 Hz) ja yläkeskiä (1,4 kHz) — "ruotsalainen moottorisaha"
+//   Klon        Centaur: puhdas signaali sekoitetaan germaniumleikattuun, joten basso ja
+//               iskut säilyvät; sävy = diskantti
 class Dist
 {
 public:
@@ -61,6 +110,7 @@ public:
         dc.prepare(fs);
         band.reset(); odHp.reset(); fzHp = {}; fzLo = {}; fzHi = {}; toneLp = {};
         crushPh = 0; crushHold = 0;
+        pd = {};
         set(dist, tone, mix, type, bandHz, focus);
     }
     static constexpr int latency() { return kh::Oversampler2x::latency(); }
@@ -85,6 +135,7 @@ public:
         fzHi.set(1100.0, fs2);
         // --- säröä ajava kaista
         band.set(bandHz, 1.3, fs2);
+        setPedals();
     }
 
     float process(float x)
@@ -107,6 +158,122 @@ private:
     Svf band, odHp;
     Lp1 fzHp, fzLo, fzHi, toneLp;
     double crushPh = 0, crushHold = 0;
+
+    // --- pedaalimallien tila
+    struct Pedals
+    {
+        Hp1 tsHp, dsPre, dsHpG, dpHp, ffHp, hmHp, klHp, mfHp1, mfHp2, ocDc;
+        Lp1 tsFb, tsTone, mfLp1, mfLp2, mfToneLp, mfToneHp, dsLpC, dsToneLp, dsToneHp, dsTop,
+            dpBw, ffLp, hmLp, hmTop, klLp, klTone;
+        Svf hmLow, hmHigh;
+    } pd;
+    double tsG = 11, dpG = 1, ffDz = 0, ffOff = 0, hmLowA = 0, hmHighA = 0;
+
+    void setPedals()
+    {
+        const double d2 = dist * dist;
+        // TS808: vahvistus 1 + (51k + drive 500k) / 4.7k, takaisinkytkennän 51 pF
+        const double rf = 51e3 + 500e3 * d2;
+        tsG = rf / 4.7e3;
+        pd.tsHp.set(720.0, fs2);
+        pd.tsFb.set(1.0 / (2.0 * kPiFx * rf * 51e-12), fs2);
+        pd.tsTone.set(723.0, fs2);
+        // Big Muff
+        pd.mfHp1.set(100.0, fs2); pd.mfHp2.set(100.0, fs2);
+        pd.mfLp1.set(3400.0, fs2); pd.mfLp2.set(3400.0, fs2);
+        pd.mfToneLp.set(400.0, fs2); pd.mfToneHp.set(1200.0, fs2);
+        // DS-1
+        pd.dsPre.set(120.0, fs2); pd.dsHpG.set(72.0, fs2); pd.dsLpC.set(7200.0, fs2);
+        pd.dsToneLp.set(234.0, fs2); pd.dsToneHp.set(1000.0, fs2); pd.dsTop.set(12000.0, fs2);
+        // Distortion+: 1 + 1M / (4.7k + 1M * (1 - dist)), 741:n GBW ~1 MHz
+        dpG = 1.0 + 1e6 / (4.7e3 + 1e6 * (1.0 - dist));
+        pd.dpHp.set(720.0, fs2);
+        pd.dpBw.set(std::clamp(1e6 / dpG, 2500.0, 0.4 * fs2), fs2);
+        // Fuzz Face: sävy = bias
+        pd.ffHp.set(80.0, fs2); pd.ffLp.set(5500.0, fs2);
+        ffDz = 0.12 * (1.0 - tone) * (1.0 - tone);
+        ffOff = 0.35 * (1.0 - tone);
+        // Octavia: tasasuuntauksen tasavirta pois
+        pd.ocDc.set(25.0, fs2);
+        // HM-2
+        pd.hmHp.set(60.0, fs2); pd.hmLp.set(6000.0, fs2); pd.hmTop.set(9000.0, fs2);
+        pd.hmLow.set(100.0, 0.7, fs2); pd.hmHigh.set(1400.0, 1.1, fs2);
+        hmLowA = std::pow(10.0, (2.0 + 12.0 * tone) / 20.0) - 1.0;
+        hmHighA = std::pow(10.0, (2.0 + 16.0 * tone) / 20.0) - 1.0;
+        // Klon
+        pd.klHp.set(400.0, fs2); pd.klLp.set(5000.0, fs2); pd.klTone.set(1500.0, fs2);
+    }
+
+    double ts808(double x)
+    {
+        const double added = clipFeedback(pd.tsFb.tick(tsG * pd.tsHp.tick(x)), 0.55);
+        const double v = x + added;
+        const double lp = pd.tsTone.tick(v);
+        return 0.42 * (lp + 1.3 * tone * (v - lp)) / (1.0 + 1.1 * dist);
+    }
+    double muff(double x)
+    {
+        const double sustain = 1.0 + 120.0 * dist * dist;
+        double s = pd.mfHp1.tick(x) * sustain;
+        s = pd.mfLp1.tick(std::tanh(8.0 * s));
+        s = pd.mfLp2.tick(std::tanh(10.0 * pd.mfHp2.tick(s)));
+        const double lo = pd.mfToneLp.tick(s);
+        const double hi = s - pd.mfToneHp.tick(s);
+        return 0.53 * ((1.0 - tone) * lo + tone * 1.25 * hi);
+    }
+    double ds1(double x)
+    {
+        const double b = x + 1.5 * pd.dsPre.tick(x);
+        const double g = 1.0 + 220.0 * dist * dist;
+        const double v = b + (g - 1.0) * pd.dsHpG.tick(b);
+        const double c = clipGround(pd.dsLpC.tick(v), 0.6, 6.0);
+        const double lo = pd.dsToneLp.tick(c);
+        const double hi = c - pd.dsToneHp.tick(c);
+        return 0.75 * pd.dsTop.tick((1.0 - tone) * lo * 1.4 + tone * hi);
+    }
+    double distPlus(double x)
+    {
+        const double v = pd.dpBw.tick(x + (dpG - 1.0) * pd.dpHp.tick(x));
+        const double c = clipGround(v, 0.3, 2.0);
+        return 1.0 * toneLp.tick(c);
+    }
+    double fuzzFace(double x)
+    {
+        double h = pd.ffHp.tick(x);
+        // matala bias: kuollut alue -> hiljaiset kohdat pätkivät
+        h = h >= 0 ? std::max(0.0, h - ffDz) : std::min(0.0, h + ffDz);
+        const double g = 20.0 + 600.0 * dist * dist;
+        const double s = g * h + ffOff;
+        const double y = s >= 0 ? std::tanh(s) : -0.45 * std::tanh(-s / 0.45);
+        return 0.31 * pd.ffLp.tick(y);
+    }
+    double octavia(double x)
+    {
+        const double pre = std::tanh(x * (1.5 + 2.0 * dist));
+        double r = std::abs(pre);
+        r = pd.ocDc.tick(r);
+        const double post = std::tanh((2.0 + 80.0 * dist * dist) * r);
+        return 0.28 * toneLp.tick(post) / (1.0 + 0.5 * dist);
+    }
+    double hm2(double x)
+    {
+        const double s = (1.0 + 300.0 * dist * dist) * pd.hmHp.tick(x);
+        double c = pd.hmLp.tick(clipGround(s, 0.6, 8.0));
+        c = clipGround(3.0 * c, 0.6, 4.0);
+        double bp, hp;
+        pd.hmLow.tick(c, bp, hp);  c += hmLowA * bp * pd.hmLow.k;
+        pd.hmHigh.tick(c, bp, hp); c += hmHighA * bp * pd.hmHigh.k;
+        return 0.15 * pd.hmTop.tick(c);
+    }
+    double klon(double x)
+    {
+        const double clean = x * (1.0 - 0.75 * dist);
+        double d = 0.15 * x + 0.85 * pd.klHp.tick(x);
+        d = clipGround(pd.klLp.tick((1.0 + 120.0 * dist * dist) * d), 0.3, 2.0);
+        const double sum = clean + d * (0.25 + 1.0 * dist);
+        const double lp = pd.klTone.tick(sum);
+        return 0.5 * (lp + (0.4 + 1.2 * tone) * (sum - lp));
+    }
 
     double rat(double x)
     {
@@ -191,6 +358,14 @@ private:
             case dFuzz:      wet = fuzz(in); break;
             case dFold:      wet = fold(in); break;
             case dCrush:     wet = crush(in); break;
+            case dTs808:     wet = ts808(in); break;
+            case dMuff:      wet = muff(in); break;
+            case dDs1:       wet = ds1(in); break;
+            case dDistPlus:  wet = distPlus(in); break;
+            case dFuzzFace:  wet = fuzzFace(in); break;
+            case dOctavia:   wet = octavia(in); break;
+            case dHm2:       wet = hm2(in); break;
+            case dKlon:      wet = klon(in); break;
             default:         wet = rat(in); break;
         }
         wet += rest * 0.8;
