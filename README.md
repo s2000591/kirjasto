@@ -48,6 +48,7 @@ Katkarapu, Villapaita ja Kumiankka ajetaan sisäisesti 2× ylinäytteistettynä.
 | `kfx::Eq3` | Low shelf 120 Hz, keski 800 Hz, high shelf 3,5 kHz. Täysin ohi, kun kaikki ovat 0 dB | `set(basso, keski, kirkkaus)` (dB) |
 | `kfx::Phaser` | 6 allpass-vaihetta, pyyhkäisy 200 Hz – 4 kHz, LFO isännän neljäsosista | `set(määrä, nopeusIndeksi, feedback)`, `process(x, ppq)` |
 | `kfx::Multiband` | 3 kaistaa (LR4, 150 Hz / 2,5 kHz, summautuu tasaiseksi), OTT-tyyppinen alas- ja ylöspäin kompressio kahdella nupilla | `set(puristus 0..1, kiljunta -1..1)` |
+| `kfx::Spring` | Jousikaiku (Easelin henkeen): dispersio-allpassit viiveen silmukassa, stereo | `process(l, r, määrä)`: lisää kaiun, kuiva säilyy |
 | `kfx::Svf`, `kfx::Biquad`, `kfx::Lp1` | Rakennuspalikat: TPT-SVF (LP/BP/HP), RBJ-hylly ja -piikki, yksinapainen alipäästö | |
 
 ## West Coast -palikat (`WestCoast.h`, nimiavaruus `kfx`)

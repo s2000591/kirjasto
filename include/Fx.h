@@ -6,9 +6,11 @@
 //   Eq3       — Basso (low shelf), Keski (peak), Kirkkaus (high shelf)
 //   Phaser    — 6 allpass-vaihetta, LFO tahdistettu isännän tempoon
 //   Multiband — 3 kaistaa (LR4), OTT-tyyppinen alas+ylös-kompressio kahdella nupilla
+//   Spring    — Easelin jousikaiku -henkinen: dispersio-allpassit viiveen silmukassa
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 #include "KhFilters.h"
 
 namespace kfx
@@ -378,4 +380,52 @@ private:
         return x * std::pow(10.0, g / 20.0);
     }
 };
+// ---------------------------------------------------------------------------
+// Jousikaiku (alun perin Rannikosta), Easelin jousi-henkinen.
+// Käyttö: prepare(fs); process(l, r, määrä) lisää kaiun l:ään ja r:ään (kuiva säilyy).
+class Spring
+{
+public:
+    void prepare (double fs)
+    {
+        sr = fs;
+        for (int c = 0; c < 2; ++c)
+        {
+            buf[c].assign ((size_t) (fs * 0.08) + 4, 0.0f);
+            pos[c] = 0;
+            len[c] = (int) (fs * (c == 0 ? 0.0337 : 0.0391));
+            for (auto& z : ap[c]) z = 0;
+            lp[c] = 0;
+        }
+        aLp = 1.0 - std::exp (-2.0 * kPiFx * 4200.0 / fs);
+    }
+    void process (float& l, float& r, float mix)
+    {
+        if (mix <= 0.0f) return;
+        float in[2] = { l, r }, out[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& b = buf[c];
+            int rp = pos[c] - len[c]; if (rp < 0) rp += (int) b.size();
+            double y = b[(size_t) rp];
+            // dispersio: sarja ensimmäisen kertaluvun allpasseja (korkea kerroin = chirp)
+            for (auto& z : ap[c]) { const double a = 0.62; const double o = -a * y + z; z = y + a * o; y = o; }
+            lp[c] += aLp * (y - lp[c]);
+            const double fb = lp[c] * 0.72;
+            b[(size_t) pos[c]] = (float) (0.5 * (in[0] + in[1]) * 0.6 + std::tanh (fb));
+            pos[c] = (pos[c] + 1) % (int) b.size();
+            out[c] = (float) lp[c];
+        }
+        l += mix * out[0];
+        r += mix * out[1];
+    }
+
+private:
+    double sr = 48000, aLp = 0.5;
+    std::vector<float> buf[2];
+    int pos[2] {}, len[2] {};
+    std::array<double, 10> ap[2] {};
+    double lp[2] {};
+};
+
 } // namespace kfx
