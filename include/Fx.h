@@ -9,6 +9,8 @@
 //   Phaser    — 6 allpass-vaihetta, LFO tahdistettu isännän tempoon
 //   Multiband — 3 kaistaa (LR4), OTT-tyyppinen alas+ylös-kompressio kahdella nupilla
 //   Spring    — Easelin jousikaiku -henkinen: dispersio-allpassit viiveen silmukassa
+//   Exciter   — 80-luvun Korg/Aphex-henkinen "sihinä": ylä-äänet säröytetään ja lisätään ohueksi kiilloksi
+//   Ensemble  — kolmen viiveen kuoro (Solina/Juno-henkinen): leveys ja massiivisuus
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -601,6 +603,89 @@ private:
     int pos[2] {}, len[2] {};
     std::array<double, 10> ap[2] {};
     double lp[2] {};
+};
+
+// ---------------------------------------------------------------------------
+// Exciter: ylipäästetty signaali (oletus 3 kHz) ajetaan epäsymmetrisen säröttäjän läpi, jolloin
+// syntyy uusia yläsäveliä, ja tulos ylipäästetään uudelleen (ei sameaa keskialuetta) ja lisätään
+// kuivaan. Määrä 0 = täysin ohi. Taso pysyy maltillisena: kiilto, ei säröä.
+class Exciter
+{
+public:
+    void prepare (double fs_) { fs = fs_; for (auto& c : ch) c = {}; set (amount, freq); }
+    void set (double amt, double hz = 3000.0)
+    {
+        amount = std::clamp (amt, 0.0, 1.0); freq = hz;
+        for (auto& c : ch) { c.hp1.set (hz, fs); c.hp2.set (hz * 1.3, fs); c.hp3.set (hz * 0.8, fs); c.lp.set (std::min (17000.0, 0.45 * fs), fs); }
+    }
+    void process (float& l, float& r)
+    {
+        if (amount <= 0.0) return;
+        l = (float) tick (ch[0], l); r = (float) tick (ch[1], r);
+    }
+private:
+    struct Chan { Lp1 hp1, hp2, hp3, lp; };
+    double fs = 48000, amount = 0, freq = 3000;
+    Chan ch[2];
+    double tick (Chan& c, double x)
+    {
+        double h = x - c.hp1.tick(x);
+        h = h - c.hp2.tick(h);                              // 12 dB/okt ylipäästö
+        const double d = 4.0 + 20.0 * amount;
+        double y = std::tanh (d * h + 0.3 * d * h * h) / d * 3.0; // epäsymmetrinen: parilliset + parittomat
+        y = y - c.hp3.tick(y);                               // tasavirta ja alapää pois
+        y = c.lp.tick(y);
+        return x + amount * 2.5 * y;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Ensemble: kolme moduloitua viivettä kanavaa kohti (eri vaiheissa), hidas ja nopea LFO yhdessä
+// kuten string machine -kuoroissa. Määrä säätää syvyyttä ja märkää osuutta; 0 = täysin ohi.
+class Ensemble
+{
+public:
+    void prepare (double fs_)
+    {
+        fs = fs_;
+        const int n = (int) (0.05 * fs) + 4;
+        for (auto& b : buf) b.assign ((size_t) n, 0.0f);
+        pos = 0; ph1 = 0; ph2 = 0;
+    }
+    void set (double amt) { amount = std::clamp (amt, 0.0, 1.0); }
+    void process (float& l, float& r)
+    {
+        if (amount <= 0.0 || buf[0].empty()) return;
+        const int n = (int) buf[0].size();
+        buf[0][(size_t) pos] = l; buf[1][(size_t) pos] = r;
+        ph1 += 0.63 / fs; ph1 -= std::floor (ph1);
+        ph2 += 5.3 / fs;  ph2 -= std::floor (ph2);
+        const double base = 0.011 * fs, dep1 = (0.0025 + 0.002 * amount) * fs, dep2 = 0.00035 * fs;
+        double wl = 0, wr = 0;
+        for (int k = 0; k < 3; ++k)
+        {
+            const double off = k / 3.0;
+            for (int c = 0; c < 2; ++c)
+            {
+                const double o = off + (c ? 0.5 / 3.0 : 0.0);
+                const double d = base + dep1 * std::sin (2 * kPiFx * (ph1 + o)) + dep2 * std::sin (2 * kPiFx * (ph2 + o * 1.7));
+                double rp = pos - d; while (rp < 0) rp += n;
+                const int i0 = (int) rp; const double f = rp - i0;
+                const int i1 = (i0 + 1) % n;
+                const double v = buf[c][(size_t) i0] * (1.0 - f) + buf[c][(size_t) i1] * f;
+                (c ? wr : wl) += v;
+            }
+        }
+        wl /= 3.0; wr /= 3.0;
+        const double wet = 0.75 * amount;
+        l = (float) (l * (1.0 - 0.35 * amount) + wet * wl);
+        r = (float) (r * (1.0 - 0.35 * amount) + wet * wr);
+        if (++pos >= n) pos = 0;
+    }
+private:
+    double fs = 48000, amount = 0, ph1 = 0, ph2 = 0;
+    std::vector<float> buf[2];
+    int pos = 0;
 };
 
 } // namespace kfx

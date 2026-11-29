@@ -92,6 +92,26 @@ int main()
             }
         }
     }
+    { // Exciter ja Ensemble: määrä 0 = bittitarkasti ohi, äärellinen, exciter lisää diskanttia
+        Exciter ex; ex.prepare(48000); ex.set(0.0);
+        Ensemble en; en.prepare(48000); en.set(0.0);
+        bool same = true;
+        for (int i = 0; i < 4800; ++i) { const float x = (float)std::sin(i * 0.05); float l = x, r = x; ex.process(l, r); en.process(l, r); same &= l == x && r == x; }
+        check(same, "Exciter/Ensemble 0 = ohi");
+        auto hiE = [](double amt) {
+            Exciter e; e.prepare(48000); e.set(amt);
+            std::complex<double> h2 = 0, h3 = 0;
+            for (int i = 0; i < 48000; ++i) { float l = (float)(0.3 * std::sin(2 * kPiFx * 2000.0 * i / 48000)), r = l; e.process(l, r);
+                if (i >= 24000) { h2 += (double)l * std::polar(1.0, -2 * kPiFx * 4000.0 * i / 48000); h3 += (double)l * std::polar(1.0, -2 * kPiFx * 6000.0 * i / 48000); } }
+            return 20 * std::log10((std::abs(h2) + std::abs(h3)) / 12000.0 + 1e-12); };
+        const double a = hiE(0.0), b = hiE(1.0);
+        char buf[96]; std::snprintf(buf, 96, "Exciter lisää yläsäveliä 4 ja 6 kHz (%.1f -> %.1f dB)", a, b);
+        check(b > a + 10, buf);
+        Ensemble e2; e2.prepare(48000); e2.set(1.0); bool fin = true; double pk = 0, d = 0;
+        for (int i = 0; i < 96000; ++i) { float l = (float)std::sin(i * 0.03), r = l; e2.process(l, r); fin &= std::isfinite(l); pk = std::max(pk, (double)std::abs(l)); if (i > 48000) d += std::abs(l - r); }
+        std::snprintf(buf, 96, "Ensemble: rajattu (huippu %.2f) ja leventää (L-R %.3f)", pk, d / 48000);
+        check(fin && pk < 1.5 && d / 48000 > 0.02, buf);
+    }
     std::printf(fails ? "%d VIRHETTÄ\n" : "KAIKKI OK\n", fails);
     return fails ? 1 : 0;
 }

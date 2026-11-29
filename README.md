@@ -62,6 +62,8 @@ Katkarapu, Villapaita ja Kumiankka ajetaan sisäisesti 2× ylinäytteistettynä.
 | `kfx::Phaser` | 6 allpass-vaihetta, pyyhkäisy 200 Hz – 4 kHz, LFO isännän neljäsosista | `set(määrä, nopeusIndeksi, feedback)`, `process(x, ppq)` |
 | `kfx::Multiband` | 3 kaistaa (LR4, 150 Hz / 2,5 kHz, summautuu tasaiseksi), OTT-tyyppinen alas- ja ylöspäin kompressio kahdella nupilla | `set(puristus 0..1, kiljunta -1..1)` |
 | `kfx::Spring` | Jousikaiku (Easelin henkeen): dispersio-allpassit viiveen silmukassa, stereo | `process(l, r, määrä)`: lisää kaiun, kuiva säilyy |
+| `kfx::Exciter` | 80-luvun Korg/Aphex-henkinen exciter: ylä-äänet (oletus yli 3 kHz) säröytetään epäsymmetrisesti ja lisätään ohueksi kiilloksi ("sihinä"). 0 = täysin ohi | `set(määrä, Hz)`, `process(l, r)` |
+| `kfx::Ensemble` | Kolmen moduloidun viiveen kuoro kanavaa kohti, hidas + nopea LFO (string machine -henkinen): leveys ja massiivisuus. 0 = täysin ohi | `set(määrä)`, `process(l, r)` |
 | `kfx::Svf`, `kfx::Biquad`, `kfx::Lp1` | Rakennuspalikat: TPT-SVF (LP/BP/HP), RBJ-hylly ja -piikki, yksinapainen alipäästö | |
 
 ### Pedaalimallit (`kfx::Dist`)
@@ -192,6 +194,7 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
 
+- Uudet efektit `kfx::Exciter` (sihinä) ja `kfx::Ensemble` (kuoro, massiivisuus).
 - **Pedaalimallit** `kfx::Dist`iin: TS808, Big Muff, DS-1, Distortion+, Fuzz Face, Octavia, HM-2, Klon.
   Vanhat tyypit tavu tavulta ennallaan.
 - Uudet: `SafetyChain.h` (syntikoiden yhteinen turvaketju), `Resonators.h` (kielimalli, moodisuhteet,
