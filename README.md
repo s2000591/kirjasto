@@ -69,6 +69,36 @@ Alun perin [Rannikko](https://github.com/s2000591/wc)-syntikasta.
 | `kfx::Decim2` | 2×-desimaattori, sama halfband kuin `kh::Oversampler2x` mutta laskee vain nollasta poikkeavat kertoimet (noin 2× nopeampi). 4× = kaksi peräkkäin |
 | `kfx::sinPh(vaihe)` | Nopea sini vaiheesta 0..1 (virhe < 2e-4) |
 
+## Resonaattorit (`Resonators.h`, nimiavaruus `kfx`)
+
+Alun perin [Kielestä](https://github.com/s2000591/kieli) ja [Kellosta](https://github.com/s2000591/kello).
+
+| Palikka | Mitä |
+|---|---|
+| `kfx::KsString` | Karplus–Strong-kieli. Viritys tarkka koko alueella (testissä 41 Hz – 3,5 kHz alle 0,1 senttiä): allpassin murto-osaviive ratkaistaan tarkasti perustaajuudella ja silmukkasuotimen vaihe kompensoidaan. Vaimennus rajoitetaan niin, että korkeatkin nuotit soivat. `tuneTo(f, g, vaimennus)`, `tick(heräte, ruoste)` |
+| `kfx::materialTables()`, `kfx::modeRatio(materiaali, k)` | 32 moodin suhteet: Kieli (harmoninen), Puu (vapaa sauva), Kello (kirkonkello), Lasi (pyöreä levy). Väliarvot liukuvat logaritmisesti |
+| `kfx::ModalResonator` | **Efekti**: mikä tahansa ääni materiaalin moodien läpi (rummut, plingit, padit). `set(taajuus, materiaali 0..3, decay s, vaimennus, kirkkaus, venytys, moodeja, mix)`, `process(l, r)` |
+| `kfx::StringResonator` | **Efekti**: ääni kahden kielen läpi (oikea hieman ylempänä = leveä kuoro), valinnainen ruoste silmukassa. `prepare(fs, alin Hz)`, `set(taajuus, decay s, vaimennus, detune senttiä, ruoste, mix)`, `process(l, r)` |
+
+## PLL-palikat (`pll/`, nimiavaruus `pll`)
+
+Kopio [pll](https://github.com/s2000591/pll)-repon tiedostoista `core/pll/Util.h`, `Filter.h` ja `Pll.h`
+(commit 412ab81), samoilla include-poluilla (`#include "pll/Filter.h"`). Muutokset tehdään ensin
+pll-repoon ja kopioidaan tänne.
+
+| Palikka | Mitä |
+|---|---|
+| `pll::LadderFilter` | 4-napainen ZDF-porrassuodin, Xpander-tyylinen napojen miksaus: LP4, LP2, BP4, BP2, HP4, HP2, Notch2, Notch4, 2P–4P. Saturaatio silmukassa, Grit = kytkinkondensaattorisuotimen näytteistys ja kellovuoto (karheus matalilla cutoffeilla) |
+| `pll::Pll` | Vaihelukittu silmukka: lukittuu taajuuteen ref × Multiply / Divide, vertailijana Edge (4046 PC2) tai XOR (PC1). Track Speed, Damping ja Chaos (silmukka luistaa ja sirisee) |
+
+## Radio (`radio/InterstellarRadio.h`, nimiavaruus `radio`)
+
+Kopio [radio](https://github.com/s2000591/radio)-repon DSP-ytimestä (commit 246300a). Schlappi
+Interstellar Radio -henkinen "rikkinäinen siirtolinja": deltamodulaattori → 1-bittinen pulssijono
+(Häiriö kääntää bittejä) → vastaanotin omalla kellollaan (Delta / Adaptiivinen / Suora / Resonoiva).
+Kun kellot eroavat, syntyy laskostumista, bittimurskaa ja FM:ää; ilman tuloa Bias tekee siitä
+oskillaattorin. Muutokset tehdään ensin radio-repoon ja kopioidaan tänne.
+
 ## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)
 
 `kfx::Riser` on Shepard–Risset-nousija: kahdeksan oktaavin välein olevaa kerrosta liukuu tasaisesti ylös tai alas. Niiden voimakkuus on Gaussin kello logaritmisella taajuusakselilla, joten kerros syntyy hiljaa alhaalta ja häipyy ylhäällä kuulumatta, ja korva kuulee loputtoman nousun. Lähteitä on kolme, ja niitä voi sekoittaa:
@@ -137,6 +167,14 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 29.11.2026
+
+- Uudet: `SafetyChain.h` (syntikoiden yhteinen turvaketju), `Resonators.h` (kielimalli, moodisuhteet,
+  modaali- ja kieliresonaattori efekteinä), `pll/` (porrassuodin ja PLL-ydin, kopio pll-reposta),
+  `radio/InterstellarRadio.h` (kopio radio-reposta). Testit jokaiselle.
+- Happo, Kulmahiomakone, Rannikko, Miau, Kello, Spektri, Pikkufm ja Kieli käyttävät nyt kirjastoa
+  omien kopioiden sijaan (ääni tavu tavulta ennallaan).
 
 ## Muutokset 28.11.2026
 
@@ -226,6 +264,18 @@ Acid-linja: 138 BPM, aksentit ja slidet, accent sweep kasautuu peräkkäisillä 
 | `n04_sointu_pyyhkaisy.mp3` | sahasointu tulona: loputon suodinpyyhkäisy |
 | `n05_goa_nousu.mp3` | sävy + kohina, kapea Q, nopeampi |
 
+### Resonaattorit
+
+Rumpukuvio 140 BPM (potku, hihat, virveli) resonaattorin läpi, mix 0,6 (kielet 0,7).
+
+| Tiedosto | Mitä |
+|---|---|
+| `m00_kuiva.mp3` | Rumpukuvio sellaisenaan |
+| `m01_modaali_kieli.mp3` … `m04_modaali_lasi.mp3` | ModalResonator: Kieli, Puu, Kello, Lasi |
+| `m05_modaali_materiaalimorph.mp3` | Materiaali liukuu Kieli → Lasi → Kieli kahdeksassa sekunnissa |
+| `m06_kieli_soinnut.mp3` | StringResonator, sävel vaihtuu kahden sekunnin välein |
+| `m07_kieli_ruoste.mp3` | StringResonator 55 Hz, ruoste 0,6 |
+
 ## Rakentaminen
 
 ```sh
@@ -235,6 +285,10 @@ g++ -std=c++17 -O2 -Iinclude tests/fx_test.cpp -o fx_test && ./fx_test
 g++ -std=c++17 -O2 -Iinclude tests/riser_test.cpp -o riser_test && ./riser_test samples   # + nousijan WAV-demot
 g++ -std=c++17 -O2 -Iinclude tests/avaruusradio_test.cpp -o avaruusradio_test && ./avaruusradio_test
 g++ -std=c++17 -O2 -Iinclude tests/kumiankka_test.cpp -o kumiankka_test && ./kumiankka_test
+g++ -std=c++17 -O2 -Iinclude tests/safety_test.cpp -o safety_test && ./safety_test
+g++ -std=c++17 -O2 -Iinclude tests/resonators_test.cpp -o resonators_test && ./resonators_test
+g++ -std=c++17 -O2 -Iinclude tests/pll_test.cpp -o pll_test && ./pll_test
+g++ -std=c++17 -O2 -Iinclude tests/radio_test.cpp -o radio_test && ./radio_test
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples
