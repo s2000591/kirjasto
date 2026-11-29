@@ -1,0 +1,109 @@
+// Klassikkosuodinten testit: vakaus ääriasetuksilla ja audio-FM:llä, alipäästön vaste,
+// itseoskilloinnin viritys, analogisuus (hajonta), Z-planen morph, verhonseuraaja ja FM-sivukaistat.
+// g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./classics_test
+#include "Classics.h"
+#include <complex>
+#include <cstdio>
+#include <string>
+#include <vector>
+using namespace kh;
+
+static int fails = 0;
+static void check(bool ok, const std::string& what) { std::printf("%s %s\n", ok ? "  ok  " : "  FAIL", what.c_str()); if (!ok) ++fails; }
+static const double FS = 48000.0;
+
+static double sineGain(ClassicFilter& f, double freq, double amp = 0.1)
+{
+    f.reset(); double e = 0; const int N = 24000;
+    for (int i = 0; i < N; ++i) { const float y = f.process((float)(amp * std::sin(2 * kPi * freq * i / FS))); if (i > N / 2) e += y * y; }
+    return 10 * std::log10(e / (N / 2) / (amp * amp / 2) + 1e-20);
+}
+
+static void selfOsc(ClassicFilter& f, double& freq, double& rms)
+{
+    f.reset(); const int N = 48000; std::vector<float> y(N);
+    for (int i = 0; i < N; ++i) y[(size_t)i] = f.process(i == 0 ? 0.5f : 0.0f);
+    double e = 0; int z = 0;
+    for (int i = N / 2; i < N; ++i) { e += y[(size_t)i] * y[(size_t)i]; if (y[(size_t)i - 1] < 0 && y[(size_t)i] >= 0) ++z; }
+    rms = std::sqrt(e / (N / 2)); freq = z * FS / (N / 2);
+}
+
+int main()
+{
+    for (int t = 0; t < cClassicCount; ++t)
+    {
+        const std::string nm = classicName(t);
+        ClassicFilter f; f.prepare(FS, 7); f.setType(t);
+        const int lpMode = t == cSerge ? 1 : 0;
+        // 1) ääriasetukset + nopea ääninopeuksinen cutoff-FM: äärellinen ja rajattu
+        f.set(1000, 1.0, 1.0, lpMode, 0.5, 1.0);
+        bool fin = true; double pk = 0;
+        for (int i = 0; i < 96000; ++i)
+        {
+            const double fm = 3.0 * std::sin(i * 0.05);
+            const float y = f.process((float)(0.9 * ((i % 300) < 150 ? 1 : -1)), fm);
+            fin &= std::isfinite(y); pk = std::max(pk, (double)std::abs(y));
+        }
+        check(fin && pk < 3.0, nm + ": vakaa ääriasetuksilla ja audio-FM:llä (huippu " + std::to_string(pk) + ")");
+        if (t == cZPlane) continue;
+        // 2) alipäästö: basso läpi, diskantti vaimenee
+        f.set(1000, 0.0, 0.0, lpMode, 0.0, 0.5);
+        const double g100 = sineGain(f, 100), g4k = sineGain(f, 4000);
+        const double passTol = t == cVcs3 ? 8.0 : 2.0;   // VCS3: AC-kytketty, tarkoituksella ohut
+        check(std::abs(g100) < passTol && g4k < g100 - 15.0, nm + ": alipäästö (100 Hz " + std::to_string(g100) + " dB, 4 kHz " + std::to_string(g4k) + " dB)");
+        // 3) itseoskillointi (SEM ja Serge eivät itseoskilloi)
+        if (t != cSem && t != cSerge)
+        {
+            f.set(1000, 1.0, 0.0, lpMode, 0.0, 0.5);
+            double fr, rms; selfOsc(f, fr, rms);
+            const double tol = t == cWasp ? 0.12 : 0.05;
+            check(rms > 0.02 && std::abs(fr / 1000.0 - 1.0) < tol, nm + ": itseoskilloi " + std::to_string(fr) + " Hz (cutoff 1000)");
+        }
+    }
+    { // analogisuus: eri siemenet = eri yksilöt; analogisuus 0 = käytännössä samat
+        auto diff = [](double analog) {
+            MoogLadder a, b; a.prepare(FS, 1); b.prepare(FS, 2);
+            for (auto* f : { &a, &b }) { f->setCutoff(800); f->setResonance(0.8); f->setAnalog(analog); }
+            double d = 0, e = 0;
+            for (int i = 0; i < 48000; ++i) { const float x = (float)(0.3 * std::sin(2 * kPi * 700 * i / FS)); const float ya = a.process(x), yb = b.process(x); d += (ya - yb) * (ya - yb); e += ya * ya; }
+            return 10 * std::log10(d / e + 1e-20); };
+        const double d1 = diff(1.0), d0 = diff(0.0);
+        check(d1 > -40 && d0 < d1 - 20, "analogisuus: yksilöt eroavat (" + std::to_string(d1) + " dB), ideaalisina samat (" + std::to_string(d0) + " dB)");
+    }
+    { // Z-plane: morph muuttaa muotoa (vokaalikuutio: 800 Hz:n piikki A:ssa, ei U:ssa)
+        auto at = [](double morph, double freq) {
+            ZPlane z; z.prepare(FS); z.setMode(0); z.setCutoff(1000); z.setResonance(0.5); z.setMorph(morph);
+            double e = 0; for (int i = 0; i < 24000; ++i) { const float y = z.process((float)(0.05 * std::sin(2 * kPi * freq * i / FS))); if (i > 12000) e += y * y; }
+            return 10 * std::log10(e + 1e-20); };
+        const double a = at(0.0, 800) - at(1.0, 800);
+        check(a > 6, "Z-plane: morph A -> U siirtää 800 Hz:n formanttia (" + std::to_string(a) + " dB)");
+    }
+    { // verhonseuraaja: kova tulo -> iso siirto, hiljaisuus -> palaa
+        EnvFollower e; e.prepare(FS); e.set(3, 100, 0.8, 4.0);
+        double loud = 0; for (int i = 0; i < 9600; ++i) loud = e.process(0.8 * std::sin(i * 0.05));
+        double quiet = 0; for (int i = 0; i < 48000; ++i) quiet = e.process(0.0);
+        check(loud > 2.0 && quiet < 0.1, "verhonseuraaja: " + std::to_string(loud) + " okt kovalla, " + std::to_string(quiet) + " hiljaa");
+    }
+    { // audio-FM: cutoffin modulointi 300 Hz:llä tuottaa sivukaistat 500 ± 300 Hz
+        MoogLadder m; m.prepare(FS, 3); m.setCutoff(700); m.setResonance(0.3); m.setAnalog(0);
+        std::complex<double> s = 0, c = 0;
+        for (int i = 0; i < 48000; ++i)
+        {
+            const float y = m.process((float)(0.2 * std::sin(2 * kPi * 500 * i / FS)), 1.5 * std::sin(2 * kPi * 300 * i / FS));
+            if (i > 24000) { s += (double)y * std::polar(1.0, -2 * kPi * 800 * i / FS); c += (double)y * std::polar(1.0, -2 * kPi * 500 * i / FS); }
+        }
+        const double side = 20 * std::log10(std::abs(s) / std::abs(c));
+        check(side > -30, "audio-FM: sivukaista 800 Hz " + std::to_string(side) + " dB kantajasta");
+    }
+    { // Serge: ping soi cutoffin taajuudella
+        SergeVcfq s; s.prepare(FS, 1); s.setCutoff(440); s.setResonance(0.85); s.setMode(0);
+        s.ping(1.0);
+        std::vector<float> y(24000); for (auto& v : y) v = s.process(0.0f);
+        int z = 0; for (size_t i = 4800; i < y.size(); ++i) if (y[i - 1] < 0 && y[i] >= 0) ++z;
+        const double fr = z * FS / (y.size() - 4800);
+        double e = 0; for (size_t i = 12000; i < y.size(); ++i) e += y[i] * y[i];
+        check(std::abs(fr - 440) < 15 && e > 1e-6, "Serge: ping soi " + std::to_string(fr) + " Hz");
+    }
+    std::printf(fails ? "\n%d testiä epäonnistui\n" : "\nkaikki ok\n", fails);
+    return fails ? 1 : 0;
+}

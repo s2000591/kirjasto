@@ -123,6 +123,39 @@ Interstellar Radio -henkinen "rikkinäinen siirtolinja": deltamodulaattori → 1
 Kun kellot eroavat, syntyy laskostumista, bittimurskaa ja FM:ää; ilman tuloa Bias tekee siitä
 oskillaattorin. Muutokset tehdään ensin radio-repoon ja kopioidaan tänne.
 
+## Klassikkosuotimet (`Classics.h`, nimiavaruus `kh`)
+
+Tunnettujen ja persoonallisten analogisuotimien mallit. Ne seuraavat piirien rakennetta: epälineaarisuus on
+piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kiskoissa), ei pelkkää säröä perään.
+
+| Luokka | Esikuva | Luonne |
+|---|---|---|
+| `kh::MoogLadder` | Moog-transistoriporras | Huovilaisen epälineaarinen malli: 24 dB/okt, tanh jokaisessa asteessa, puolen näytteen takaisinkytkentä. Basso ohenee resolla, lämmin ja tukeva |
+| `kh::SemSvf` | Oberheim SEM | 12 dB tilamuuttuja, jatkuva LP → lovi → HP (`setMorph`), BP (`setMode(200)`). Pehmeä, ei kirku eikä itseoskilloi |
+| `kh::Korg35` | Korg MS-20 | Sallen–Key, diodit takaisinkytkennässä. LP (0) ja HP (1). Kirkuu ja raapii resonanssilla |
+| `kh::Ir3109` | Roland Jupiter-8 / Juno-106 | OTA-porras (tanh erotuksesta), osittainen bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa |
+| `kh::Polivoks` | Polivoks (1982) | Operaatiovahvistinintegraattorit, joiden nopeus on rajallinen ja jotka törmäävät kiskoihin: resonanssi rämisee ja ryskää. LP (0), BP (1) |
+| `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi |
+| `kh::SteinerParker` | Steiner-Parker Synthacon | Diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen: aggressiivinen, kirkuva itseoskillointi. LP/BP/HP |
+| `kh::Vcs3` | EMS VCS3 | Kytketty diodiporras, AC-kytketty ohut lähtö, tavallista suurempi ajelehtiminen, itseoskilloi siniä |
+| `kh::ZPlane` | E-mu Z-plane (Morpheus) | Digitaalinen: kolmen resonanssin muodot, joiden välillä morphataan (`setMorph`). Viisi kuutiota (`setMode`): Vokaali A-U, Faasari, Kampa-kello, Puhelin-ilma, Lihava basso |
+| `kh::SergeVcfq` | Serge Variable Q VCF | Kaistanpäästöpainotteinen, Q 0,5–200, `ping()` soittaa suodinta kuin resonaattoria. BP/LP/HP/lovi |
+| `kh::EnvFollower` | Mu-Tron III | Verhonseuraaja, joka antaa cutoffin siirron oktaaveina (myös alaspäin) |
+| `kh::ClassicFilter` | kaikki yllä | Tyyppivalitsin (`setType`, järjestys pysyvä) ja `set(cutoff, reso, drive, tila, morph, analogisuus)` |
+
+**Aito analoginen:**
+- jokaisella instanssilla on oma komponenttihajonta (siemen `prepare(fs, siemen)`): napojen virityserot ±3 % ja hidas lämpöajelehtiminen
+- `setAnalog(0..1)`: 0 = ideaalinen, 1 = vanha laite (VCS3 ajelehtii tarkoituksella muita enemmän)
+- pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
+- 2x ylinäytteistys (Polivoks, Wasp, Steiner-Parker 4x ja VCS3 8x sisäisesti), viive `latency()`
+
+**Audio-FM:** `process(x, fmOkt)` moduloi cutoffia oktaaveina näyte kerrallaan, eli ääninopeuksinen
+cutoff-FM toimii kaikissa.
+
+Mitattu (testi `tests/classics_test.cpp`): itseoskillointi osuu cutofflin 1000 Hz:ssä Moog 1000,
+MS-20 1000, IR3109 1002, Polivoks 994, Steiner-Parker 976, VCS3 1012 ja Wasp 928 Hz. Suoritinkuorma
+on 0,2–3 % instanssia kohti (48 kHz).
+
 ## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)
 
 `kfx::Riser` on Shepard–Risset-nousija: kahdeksan oktaavin välein olevaa kerrosta liukuu tasaisesti ylös tai alas. Niiden voimakkuus on Gaussin kello logaritmisella taajuusakselilla, joten kerros syntyy hiljaa alhaalta ja häipyy ylhäällä kuulumatta, ja korva kuulee loputtoman nousun. Lähteitä on kolme, ja niitä voi sekoittaa:
@@ -194,6 +227,8 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
 
+- **Klassikkosuotimet** (`Classics.h`): Moog, SEM, MS-20, IR3109, Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane,
+  Serge VCFQ + Mu-Tron-verhonseuraaja ja audio-FM kaikille. Näytteet `c*`.
 - Uudet efektit `kfx::Exciter` (sihinä) ja `kfx::Ensemble` (kuoro, massiivisuus).
 - **Pedaalimallit** `kfx::Dist`iin: TS808, Big Muff, DS-1, Distortion+, Fuzz Face, Octavia, HM-2, Klon.
   Vanhat tyypit tavu tavulta ennallaan.
@@ -281,6 +316,22 @@ Acid-linja: 138 BPM, aksentit ja slidet, accent sweep kasautuu peräkkäisillä 
 | `r08_pad_radio.mp3` | Padi radion läpi |
 | `r09_whisper_station.mp3` | Kohinatulo: kuiskaava asema |
 
+### Klassikkosuotimet
+
+`c01`–`c10`: sama acid-linja (reso 0,8, drive 0,35) jokaisen suotimen läpi: Moog, SEM, MS-20, IR3109,
+Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane (morph liukuu), Serge (LP).
+
+| Tiedosto | Mitä |
+|---|---|
+| `c11_ms20_kirkuu.mp3` | MS-20, resonanssi nousee itseoskillointiin asti |
+| `c12_polivoks_rysky.mp3` | Polivoks, reso 0,97 ja kova drive |
+| `c13_sem_lovipyyhkaisy.mp3` | SEM, padi, LP → lovi → HP |
+| `c14_zplane_vokaalimorph.mp3` | Z-plane, vokaalikuutio morphaa padilla |
+| `c15_serge_ping.mp3` | Serge pingattuna: suodin soi melodian ilman tuloa |
+| `c16_mutron_autowah.mp3` | Verhonseuraaja + Steiner-Parker BP: autowah |
+| `c17_moog_audio_fm.mp3` | Moogin cutoffia moduloidaan nuotin taajuudella |
+| `c18_vcs3_avaruus.mp3` | VCS3 itseoskilloi ja ajelehtii |
+
 ### Ikuinen nousija
 
 | Tiedosto | Mitä |
@@ -316,6 +367,7 @@ g++ -std=c++17 -O2 -Iinclude tests/safety_test.cpp -o safety_test && ./safety_te
 g++ -std=c++17 -O2 -Iinclude tests/resonators_test.cpp -o resonators_test && ./resonators_test
 g++ -std=c++17 -O2 -Iinclude tests/pll_test.cpp -o pll_test && ./pll_test
 g++ -std=c++17 -O2 -Iinclude tests/radio_test.cpp -o radio_test && ./radio_test
+g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./classics_test
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples

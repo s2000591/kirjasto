@@ -1,0 +1,646 @@
+// Classics.h — tunnettujen ja persoonallisten analogisuotimien mallit (ei JUCEa, C++17).
+//
+//   MoogLadder     Moog-transistoriporras, Huovilaisen epälineaarinen malli: 24 dB/okt, tanh
+//                  jokaisessa asteessa, puolen näytteen takaisinkytkentä, basso ohenee resolla
+//   SemSvf         Oberheim SEM: 12 dB tilamuuttuja, jatkuva LP → lovi → HP, pehmeä, ei kirku
+//   Korg35         Korg MS-20 (Korg35-piiri): Sallen–Key, diodit takaisinkytkennässä, LP ja HP,
+//                  kirkuu ja raapii resonanssilla
+//   Ir3109         Roland IR3109 (Jupiter-8, Juno-106): OTA-porras, tanh erotuksesta, osittainen
+//                  bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa
+//   Polivoks       Polivoks (1982): operaatiovahvistinintegraattorit, joiden nopeus on rajallinen
+//                  (slew) ja jotka törmäävät käyttöjännitteeseen: resonanssi rämisee ja ryskää
+//   Wasp           EDP Wasp: CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen
+//                  siirtokäyrä: hapan, ohut, surisevan ilkeä
+//   SteinerParker  Steiner-Parker Synthacon: diodit resonanssisilmukassa, takaisinkytkentä voi
+//                  ylittää ykkösen: aggressiivinen, kirkuva itseoskillointi
+//   Vcs3           EMS VCS3: kytketty diodiporras, ohut (AC-kytketty lähtö), huojuva ja epävakaa,
+//                  itseoskilloi siniä
+//   ZPlane         E-mu Z-plane -henkinen (digitaalinen): kolmen resonanssin muodot, joiden välillä
+//                  morphataan yhdellä nupilla; viisi "kuutiota"
+//   SergeVcfq      Serge Variable Q VCF: kaistanpäästöpainotteinen, Q hyvin korkealle, pingattava
+//
+// Yhteiset ominaisuudet ("aito analoginen"):
+//   * jokaisella instanssilla oma komponenttihajonta (siemen): napojen virityserot ±% ja
+//     hidas lämpöajelehtiminen; Analogisuus 0 = ideaalinen, 1 = vanha laite
+//   * epälineaarisuudet ovat piirin omissa kohdissa (asteet, takaisinkytkentä, kiskot),
+//     ei pelkkää säröä perään
+//   * pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
+//   * 2x ylinäytteistys (ZPlanea lukuun ottamatta), viive latency()
+//   * process(x, fmOkt): cutoffin ääninopeuksinen modulaatio oktaaveina (audio-FM)
+//
+// Rajapinta kaikille: prepare(fs, siemen), reset(), setCutoff(Hz), setResonance(0..1),
+// setDrive(0..1), setMode(int), setAnalog(0..1), process(x, fmOkt = 0).
+// ClassicFilter kokoaa kaikki yhteen tyyppivalitsimen taakse. EnvFollower = Mu-Tron-henkinen
+// verhonseuraaja, joka antaa cutoffin siirron oktaaveina.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include "KhFilters.h"
+
+namespace kh
+{
+namespace an
+{
+// nopea tanh (Padé), rajattu ±1:een
+inline double tanhF (double x)
+{
+    if (x > 3.0) return 1.0;
+    if (x < -3.0) return -1.0;
+    const double x2 = x * x;
+    return x * (27.0 + x2) / (27.0 + 9.0 * x2);
+}
+// diodipari: pehmeä polvi kynnyksen kohdalla
+inline double diode (double x, double th = 0.6) { return th * tanhF (x / th); }
+// käyttöjännitekisko: lähes lineaarinen ja jyrkkä polvi
+inline double rail (double x, double r = 1.3)
+{
+    const double u = x / r;
+    return r * u / std::pow (1.0 + u * u * u * u, 0.25);
+}
+
+// Komponenttihajonta ja lämpöajelehtiminen
+struct Analog
+{
+    uint32_t s = 1;
+    double amount = 0.5;
+    std::array<double, 4> mis { 1, 1, 1, 1 };   // napakohtaiset viritys-kertoimet
+    double misRaw[4] {};
+    double drift = 0, driftT = 0;
+    int driftN = 0;
+    double rnd() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (double) (s >> 8) * (2.0 / 16777216.0) - 1.0; }
+    void init (uint32_t seed)
+    {
+        s = seed * 2654435761u + 0x9E3779B9u; if (s == 0) s = 1;
+        for (auto& m : misRaw) m = rnd();
+        drift = driftT = 0; driftN = 0;
+        setAmount (amount);
+    }
+    void setAmount (double a)
+    {
+        amount = std::clamp (a, 0.0, 1.0);
+        for (int i = 0; i < 4; ++i) mis[(size_t) i] = 1.0 + 0.03 * amount * misRaw[i];   // ±3 %
+    }
+    // kutsu kerran näytettä kohti; palauttaa cutoffin kertoimen (± ~0,6 % täysillä)
+    double tick (double fs, double extra = 1.0)
+    {
+        if (--driftN <= 0) { driftT = rnd(); driftN = (int) (fs * (0.3 + 0.6 * (rnd() * 0.5 + 0.5))); }
+        drift += (driftT - drift) * (1.5 / fs);
+        return 1.0 + 0.006 * amount * extra * drift;
+    }
+    double noise() { return 1.0e-5 * rnd(); }
+};
+
+// TPT-yksinapainen (Zavalishin)
+struct Tpt1
+{
+    double z = 0, G = 0.5;
+    void set (double g) { G = g / (1.0 + g); }
+    double lp (double x) { const double v = (x - z) * G; const double y = v + z; z = y + v; return y; }
+    double hp (double x) { return x - lp (x); }
+};
+
+inline double gOf (double fc, double fs) { return std::tan (kPi * std::clamp (fc, 5.0, 0.45 * fs) / fs); }
+} // namespace an
+
+// Yhteinen runko: 2x ylinäytteistys, analogisuus, FM
+template <class Derived>
+class ClassicBase
+{
+public:
+    void prepare (double sampleRate, uint32_t seed = 1)
+    {
+        fs = sampleRate; fs2 = 2.0 * sampleRate;
+        an.init (seed);
+        self().coreReset();
+        up.reset(); dn.reset(); dc.prepare (fs);
+    }
+    void reset() { self().coreReset(); up.reset(); dn.reset(); }
+    void setCutoff (double hz) { cutoff = hz; }
+    void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
+    void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
+    void setMode (int m) { mode = m; }
+    void setAnalog (double a) { an.setAmount (a); }
+    static constexpr int latency() { return Oversampler2x::latency(); }
+
+    float process (float x, double fmOct = 0.0)
+    {
+        double a, b;
+        up.upsample (x, a, b);
+        const double ya = self().tick (a + an.noise(), fmOct);
+        const double yb = self().tick (b + an.noise(), fmOct);
+        return (float) dc.process (dn.downsample (ya, yb));
+    }
+
+protected:
+    double fs = 48000, fs2 = 96000, cutoff = 1000, res = 0.2, drive = 0.0;
+    int mode = 0;
+    an::Analog an;
+    Oversampler2x up, dn;
+    DcBlock dc;
+    double fcNow (double fmOct, double driftExtra = 1.0)
+    {
+        double f = cutoff * an.tick (fs2, driftExtra);
+        if (fmOct != 0.0) f *= std::exp2 (std::clamp (fmOct, -8.0, 8.0));
+        return std::clamp (f, 10.0, 0.45 * fs2);
+    }
+private:
+    Derived& self() { return static_cast<Derived&> (*this); }
+};
+
+// ---------------------------------------------------------------------------
+// Moog-porras (Huovilainen 2004/2006): neljä epälineaarista astetta + puolen näytteen viive
+class MoogLadder : public ClassicBase<MoogLadder>
+{
+public:
+    void coreReset() { st.fill (0); stT.fill (0); dl.fill (0); }
+    double tick (double x, double fmOct)
+    {
+        const double fc = fcNow (fmOct);
+        const double f = fc / fs2;                           // normalisoitu (oma tila jo 2x)
+        const double f2 = f * f, f3 = f2 * f;
+        const double fcr = 1.8730 * f3 + 0.4955 * f2 - 0.6490 * f + 0.9988;
+        const double acr = -3.9364 * f2 + 1.8409 * f + 0.9968;
+        const double vt = 0.6 + 2.5 * drive;                 // "lämpöjännite": isompi = enemmän särmää
+        const double tune = (1.0 - std::exp (-2.0 * kPi * f * fcr)) / vt;
+        const double r4 = 4.0 * (res * 1.06) * acr;
+        const double in = x * (1.0 + 0.5 * drive) - r4 * dl[5];
+        st[0] = dl[0] + tune * an.mis[0] * (an::tanhF (in * vt) - stT[0]);
+        dl[0] = st[0];
+        for (int k = 1; k < 4; ++k)
+        {
+            stT[(size_t) k - 1] = an::tanhF (st[(size_t) k - 1] * vt);
+            const double nxt = (k != 3) ? stT[(size_t) k] : an::tanhF (dl[(size_t) k] * vt);
+            st[(size_t) k] = dl[(size_t) k] + tune * an.mis[(size_t) k] * (stT[(size_t) k - 1] - nxt);
+            dl[(size_t) k] = st[(size_t) k];
+        }
+        dl[5] = (st[3] + dl[4]) * 0.5;
+        dl[4] = st[3];
+        return dl[5] * (1.0 + 0.6 * res) / (1.0 + 0.4 * drive);
+    }
+private:
+    std::array<double, 4> st {}, stT {};
+    std::array<double, 6> dl {};
+};
+
+// ---------------------------------------------------------------------------
+// Oberheim SEM: TPT-tilamuuttuja, OTA-integraattorit saturoituvat pehmeästi.
+// setMode: 0..100 = LP → lovi → HP (prosentteina), 200 = BP
+class SemSvf : public ClassicBase<SemSvf>
+{
+public:
+    void coreReset() { s1 = s2 = 0; }
+    void setMorph (double m) { morph = std::clamp (m, 0.0, 1.0); }
+    double tick (double x, double fmOct)
+    {
+        const double g = an::gOf (fcNow (fmOct), fs2) * an.mis[0];
+        const double k = 2.0 - 1.93 * res;                   // SEM ei itseoskilloi
+        const double in = x * (1.0 + 2.0 * drive);
+        const double hp = (in - (k + g) * s1 - s2) / (1.0 + k * g + g * g);
+        double bp = g * hp + s1;
+        s1 = g * hp + bp;
+        const double lp = g * bp + s2;
+        s2 = g * bp + lp;
+        // integraattorien pehmeä saturaatio
+        s1 = 2.2 * an::tanhF (s1 / 2.2);
+        s2 = 2.2 * an::tanhF (s2 / 2.2);
+        double y;
+        if (mode == 200) y = bp * k;
+        else { const double m = mode >= 0 && mode <= 100 ? mode / 100.0 : morph; y = lp * (1.0 - m) + hp * m; }
+        return y / (1.0 + 1.2 * drive);
+    }
+private:
+    double s1 = 0, s2 = 0, morph = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Korg35 (MS-20): Sallen–Key, epälineaarisuus takaisinkytkennässä (Pirkle-rakenne).
+// setMode: 0 = LP, 1 = HP
+class Korg35 : public ClassicBase<Korg35>
+{
+public:
+    void coreReset() { a1 = {}; a2 = {}; a3 = {}; }
+    double tick (double x, double fmOct)
+    {
+        const double g = an::gOf (fcNow (fmOct), fs2);
+        const double G = g / (1.0 + g);
+        const double K = 0.01 + 2.05 * res;                  // ~2 = itseoskillointi
+        const double in = x * (1.0 + 3.0 * drive);
+        double y;
+        if (mode == 1)
+        {
+            a1.set (g * an.mis[0]); a2.set (g * an.mis[1]); a3.set (g * an.mis[2]);
+            const double y1 = a1.hp (in);
+            const double S35 = (-G / (1.0 + g)) * a2.z + (1.0 / (1.0 + g)) * a3.z;
+            const double alpha = 1.0 / (1.0 - K * G + K * G * G);
+            double u = alpha * (y1 + S35);
+            y = K * u;
+            y = an::diode (y, 0.9);
+            a3.lp (a2.hp (y));
+            y /= K;
+        }
+        else
+        {
+            a1.set (g * an.mis[0]); a2.set (g * an.mis[1]); a3.set (g * an.mis[2]);
+            const double y1 = a1.lp (in);
+            const double b2 = (K - K * G) / (1.0 + g), b3 = -1.0 / (1.0 + g);
+            const double S35 = b3 * a3.z + b2 * a2.z;
+            const double alpha = 1.0 / (1.0 - K * G + K * G * G);
+            double u = alpha * (y1 + S35);
+            u = an::diode (u, 0.9);                          // MS-20:n diodit
+            y = K * a2.lp (u);
+            a3.hp (y);
+            y /= K;
+        }
+        return y / (1.0 + 1.5 * drive);
+    }
+private:
+    an::Tpt1 a1, a2, a3;
+};
+
+// ---------------------------------------------------------------------------
+// Roland IR3109: neljä OTA-astetta, tanh erotuksesta, osittainen passband-kompensointi
+class Ir3109 : public ClassicBase<Ir3109>
+{
+public:
+    void coreReset() { y.fill (0); fb = 0; }
+    double tick (double x, double fmOct)
+    {
+        const double fc = fcNow (fmOct);
+        const double w = 1.0 - std::exp (-2.0 * kPi * fc / fs2);
+        const double vt = 0.8 + 2.0 * drive;
+        const double r = res * 1.04;
+        double in = x * (1.0 + 1.0 * r) - 4.7 * r * fb;
+        in = an::tanhF (in * 0.8) / 0.8;                     // tulon OTA
+        double prev = in;
+        for (int k = 0; k < 4; ++k)
+        {
+            auto& s = y[(size_t) k];
+            s += w * an.mis[(size_t) k] * an::tanhF ((prev - s) * vt) / vt;
+            prev = s;
+        }
+        fb = y[3];                                           // näytteen viive takaisinkytkennässä (2x)
+        return y[3] / (1.0 + 0.3 * drive);
+    }
+private:
+    std::array<double, 4> y {};
+    double fb = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Polivoks: Chamberlin-SVF (4x sisäisesti) jonka integraattorit ovat nopeusrajoitettuja ja
+// törmäävät kiskoihin. setMode: 0 = LP, 1 = BP
+class Polivoks : public ClassicBase<Polivoks>
+{
+public:
+    void coreReset() { bp = lp = 0; }
+    double tick (double x, double fmOct)
+    {
+        const double fsI = 2.0 * fs2;                        // kaksi askelta per 2x-näyte
+        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
+        const double f = 2.0 * std::sin (kPi * fc / fsI);
+        double k = 2.0 - 2.1 * res;                          // negatiivinen = kasvava värähtely, kiskot rajaavat
+        k = std::min (k, 2.0 - f - 0.02);
+        const double slew = 2.0 * kPi * 2600.0 / (1.0 + 2.5 * drive) * 1.0 / fsI;   // K140UD12-henkinen
+        const double in = x * (1.0 + 2.5 * drive);
+        double out = 0;
+        for (int it = 0; it < 2; ++it)
+        {
+            const double hp = in - lp - k * bp;
+            bp += std::clamp (f * an.mis[0] * hp, -slew, slew);
+            bp = an::rail (bp, 1.25);
+            lp += std::clamp (f * an.mis[1] * bp, -slew, slew);
+            lp = an::rail (lp, 1.25);
+            out += (mode == 1 ? bp : lp);
+        }
+        return 0.5 * out / (1.0 + 1.2 * drive);
+    }
+private:
+    double bp = 0, lp = 0;
+};
+
+// ---------------------------------------------------------------------------
+// EDP Wasp: CMOS-invertterien epäsymmetrinen siirtokäyrä integraattorien tuloissa.
+// setMode: 0 = LP, 1 = BP, 2 = HP, 3 = lovi
+class Wasp : public ClassicBase<Wasp>
+{
+public:
+    void coreReset() { bp = lp = 0; }
+    static double cmos (double v)
+    {
+        // jyrkkä keskikohta, pehmeät ja epäsymmetriset kiskot (CD4069 lineaarisessa käytössä):
+        // positiivinen puoli taittuu loivemmin ja korkeammalle kuin negatiivinen
+        return v >= 0.0 ? an::tanhF (1.3 * v) / 1.3 : an::tanhF (2.1 * v) / 1.75;
+    }
+    double tick (double x, double fmOct)
+    {
+        const double fsI = 2.0 * fs2;
+        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
+        const double f = 2.0 * std::sin (kPi * fc / fsI);
+        double k = 2.0 - 2.12 * res;
+        k = std::clamp (k, -0.12, 2.0 - f - 0.02);
+        const double in = x * (1.0 + 3.0 * drive);
+        double out = 0, hp = 0;
+        for (int it = 0; it < 2; ++it)
+        {
+            hp = in - lp - k * bp;
+            bp += f * an.mis[0] * cmos (hp);
+            bp = an::rail (bp, 1.6);
+            lp += f * an.mis[1] * cmos (bp);
+            lp = an::rail (lp, 1.6);
+            switch (mode)
+            {
+                case 1: out += bp; break;
+                case 2: out += hp; break;
+                case 3: out += hp + lp; break;
+                default: out += lp; break;
+            }
+        }
+        return 0.5 * out / (1.0 + 1.5 * drive);
+    }
+private:
+    double bp = 0, lp = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Steiner-Parker: diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen.
+// setMode: 0 = LP, 1 = BP, 2 = HP
+class SteinerParker : public ClassicBase<SteinerParker>
+{
+public:
+    void coreReset() { bp = lp = 0; }
+    double tick (double x, double fmOct)
+    {
+        const double fsI = 2.0 * fs2;
+        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
+        const double f = 2.0 * std::sin (kPi * fc / fsI);
+        double k = 2.0 - 2.35 * res;                         // yli 0,85: kirkuu
+        k = std::min (k, 2.0 - f - 0.02);
+        const double in = x * (1.0 + 3.0 * drive);
+        double out = 0, hp = 0;
+        for (int it = 0; it < 2; ++it)
+        {
+            hp = in - lp - k * an::diode (bp, 0.55);
+            bp += f * an.mis[0] * hp;
+            bp = an::rail (bp, 1.4);
+            lp += f * an.mis[1] * bp;
+            lp = an::rail (lp, 1.4);
+            out += mode == 1 ? bp : mode == 2 ? hp : lp;
+        }
+        return 0.5 * out / (1.0 + 1.5 * drive);
+    }
+private:
+    double bp = 0, lp = 0;
+};
+
+// ---------------------------------------------------------------------------
+// EMS VCS3: kytketty diodiporras (eksplisiittinen, 4x sisäisesti), AC-kytketty ohut lähtö,
+// tavallista suurempi ajelehtiminen
+class Vcs3 : public ClassicBase<Vcs3>
+{
+public:
+    void coreReset() { y.fill (0); acZ = 0; }
+    double tick (double x, double fmOct)
+    {
+        const double fsI = 4.0 * fs2;                        // neljä askelta per 2x-näyte (8x)
+        const double fc = fcNow (fmOct, 4.0);
+        const double g = std::min (0.42, 2.0 * kPi * fc / fsI * kTune * (1.0 + kWarp * fc / fsI));   // viritys mitattu
+        // yli kCritin: itseoskillointi (VCS3 tekee sen); diskretoinnin viive madaltaa rajaa ylhäällä, korjataan
+        const double kfb = kCrit * 1.12 * res / (1.0 + 16.0 * fc / fsI);
+        const double vt = 1.2 + 2.0 * drive;
+        const double in = x * (1.0 + 1.5 * drive) * (1.0 + 0.15 * kfb);   // osittainen bassokompensaatio
+        auto T = [vt] (double v) { return an::tanhF (v * vt) / vt; };
+        double out = 0;
+        for (int it = 0; it < 4; ++it)
+        {
+            // kytketty diodiporras (kuten 303:ssa): asteet kuormittavat toisiaan
+            const double u = in - kfb * y[3];
+            const double c0 = T (u - y[0]), c1 = T (y[0] - y[1]), c2 = T (y[1] - y[2]), c3 = T (y[2] - y[3]);
+            y[0] += g * an.mis[0] * (c0 - c1);
+            y[1] += g * an.mis[1] * 0.5 * (c1 - c2);
+            y[2] += g * an.mis[2] * 0.5 * (c2 - c3);
+            y[3] += g * an.mis[3] * 0.5 * c3;
+            for (auto& v : y) v = an::rail (v, 2.5);
+            out += y[3];
+        }
+        out *= 0.25;
+        // AC-kytketty lähtö (~90 Hz): VCS3:n ohut alapää
+        const double a = 1.0 - std::exp (-2.0 * kPi * 90.0 / fs2);
+        acZ += a * (out - acZ);
+        return (out - 0.8 * acZ) / (1.0 + 0.5 * drive);
+    }
+    static constexpr double kCrit = 21.6, kTune = 1.45, kWarp = 10.0;
+private:
+    std::array<double, 4> y {};
+    double acZ = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Serge VCFQ: kaistanpäästöpainotteinen TPT-SVF, Q hyvin korkealle, pingattava.
+// setMode: 0 = BP, 1 = LP, 2 = HP, 3 = lovi
+class SergeVcfq : public ClassicBase<SergeVcfq>
+{
+public:
+    void coreReset() { s1 = s2 = 0; }
+    // ping: isku suotimen tuloon (kuten Sergen gate-tulo), soi Q:n mukaan
+    void ping (double amount) { pend += amount * 1.5 / std::sqrt (std::max (0.005, lastK)); }
+    double tick (double x, double fmOct)
+    {
+        const double g = an::gOf (fcNow (fmOct), fs2) * an.mis[0];
+        const double q = 0.5 * std::pow (400.0, res);       // Q 0,5 .. 200
+        const double k = 1.0 / q;
+        lastK = k;
+        // ping pehmennettynä (~1 ms), muuten isku napsahtaa laajakaistaisesti
+        const double pa = 1.0 - std::exp (-2.0 * kPi * 700.0 / fs2);
+        const double pOut = pend * pa;
+        pend -= pOut;
+        const double in = x * (1.0 + 2.0 * drive) + pOut * 6.0;
+        const double hp = (in - (k + g) * s1 - s2) / (1.0 + k * g + g * g);
+        const double bp = g * hp + s1;
+        s1 = g * hp + bp;
+        const double lp = g * bp + s2;
+        s2 = g * bp + lp;
+        s1 = 3.0 * an::tanhF (s1 / 3.0);
+        s2 = 3.0 * an::tanhF (s2 / 3.0);
+        double y;
+        switch (mode) { case 1: y = lp; break; case 2: y = hp; break; case 3: y = lp + hp; break; default: y = bp * std::sqrt (k); break; }
+        return y / (1.0 + drive);
+    }
+private:
+    double s1 = 0, s2 = 0, pend = 0, lastK = 1.0;
+};
+
+// ---------------------------------------------------------------------------
+// E-mu Z-plane -henkinen morphaava suodin (digitaalinen, peruskellossa).
+// Jokainen "kuutio" = kaksi muotoa (3 resonanssia: taajuus, Q, dB). Morph liu'uttaa muodosta
+// toiseen (taajuus ja Q logaritmisesti), cutoff siirtää koko muotoa (1 kHz = alkuperäinen),
+// resonanssi terävöittää.
+class ZPlane
+{
+public:
+    struct Peak { double f, q, db; };
+    struct Frame { Peak p[3]; double lp; };
+    struct Cube { const char* name; Frame a, b; };
+    static int numCubes() { return 5; }
+    static const Cube& cube (int i)
+    {
+        static const Cube c[5] = {
+            { "Vokaali A-U", { { { 800, 6, 14 }, { 1150, 7, 10 }, { 2900, 8, 8 } }, 6000 },
+                             { { { 330, 6, 14 }, { 700, 7, 10 }, { 2550, 8, 6 } }, 3500 } },
+            { "Faasari", { { { 300, 4, -24 }, { 900, 4, -24 }, { 2700, 4, -24 } }, 16000 },
+                         { { { 700, 4, -24 }, { 2100, 4, -24 }, { 6300, 4, -24 } }, 16000 } },
+            { "Kampa-kello", { { { 400, 12, 14 }, { 800, 12, 12 }, { 1200, 12, 10 } }, 8000 },
+                             { { { 400, 14, 14 }, { 1100, 14, 12 }, { 2650, 14, 10 } }, 8000 } },
+            { "Puhelin-ilma", { { { 1000, 5, 16 }, { 300, 1, -14 }, { 3200, 1.2, -14 } }, 4000 },
+                              { { { 120, 0.8, 4 }, { 3000, 0.8, 3 }, { 9000, 0.8, 8 } }, 18000 } },
+            { "Lihava basso", { { { 80, 2.5, 12 }, { 700, 1, -12 }, { 2500, 2, 6 } }, 5000 },
+                              { { { 300, 3, 15 }, { 1500, 2, -6 }, { 6000, 2, 10 } }, 12000 } } };
+        return c[std::clamp (i, 0, 4)];
+    }
+
+    void prepare (double sampleRate, uint32_t = 1) { fs = sampleRate; reset(); ctl = 0; }
+    void reset() { for (auto& b : bq) b.reset(); lp.z = 0; }
+    void setCutoff (double hz) { cutoff = hz; }
+    void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
+    void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
+    void setMode (int c) { cubeIdx = std::clamp (c, 0, 4); }
+    void setMorph (double m) { morph = std::clamp (m, 0.0, 1.0); }
+    void setAnalog (double) {}
+    static constexpr int latency() { return 0; }
+
+    float process (float x, double fmOct = 0.0)
+    {
+        if (--ctl <= 0 || fmOct != 0.0) { ctl = 16; update (fmOct); }
+        double y = x * (1.0 + 2.0 * drive);
+        for (auto& b : bq) y = b.tick (y);
+        y = lp.lp (y);
+        return (float) (1.2 * an::tanhF (y / 1.2) / (1.0 + drive));
+    }
+
+private:
+    struct Bq
+    {
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void reset() { z1 = z2 = 0; }
+        double tick (double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+        void peak (double f, double q, double db, double fs)
+        {
+            const double A = std::pow (10.0, db / 40.0), w = 2 * kPi * std::clamp (f, 20.0, 0.45 * fs) / fs, al = std::sin (w) / (2 * q), c = std::cos (w);
+            const double a0 = 1 + al / A;
+            b0 = (1 + al * A) / a0; b1 = -2 * c / a0; b2 = (1 - al * A) / a0; a1 = -2 * c / a0; a2 = (1 - al / A) / a0;
+        }
+    };
+    std::array<Bq, 3> bq;
+    an::Tpt1 lp;
+    double fs = 48000, cutoff = 1000, res = 0.3, drive = 0, morph = 0;
+    int cubeIdx = 0, ctl = 0;
+
+    void update (double fmOct)
+    {
+        const auto& C = cube (cubeIdx);
+        const double shift = std::log2 (std::max (20.0, cutoff) / 1000.0) + fmOct;
+        const double qMul = 0.5 + 2.5 * res;
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& A = C.a.p[i]; const auto& B = C.b.p[i];
+            const double f = std::exp2 (std::log2 (A.f) * (1 - morph) + std::log2 (B.f) * morph + shift);
+            const double q = std::exp2 (std::log2 (A.q) * (1 - morph) + std::log2 (B.q) * morph) * qMul;
+            const double db = (A.db * (1 - morph) + B.db * morph) * (0.6 + 0.8 * res);
+            bq[(size_t) i].peak (f, q, db, fs);
+        }
+        const double lpf = std::exp2 (std::log2 (C.a.lp) * (1 - morph) + std::log2 (C.b.lp) * morph + shift);
+        lp.set (an::gOf (lpf, fs));
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Mu-Tron-henkinen verhonseuraaja: tuloverho -> cutoffin siirto oktaaveina
+class EnvFollower
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; env = 0; set (attackMs, releaseMs, sens, range); }
+    // range: täysi verho siirtää cutoffia näin monta oktaavia (negatiivinen = alas, kuten Mu-Tronin Down)
+    void set (double attMs, double relMs, double sensitivity, double rangeOct)
+    {
+        attackMs = attMs; releaseMs = relMs; sens = sensitivity; range = rangeOct;
+        kA = 1.0 - std::exp (-1.0 / (std::max (0.1, attMs) * 0.001 * fs));
+        kR = 1.0 - std::exp (-1.0 / (std::max (1.0, relMs) * 0.001 * fs));
+        kS = 1.0 - std::exp (-2.0 * kPi * 25.0 / fs);
+    }
+    double process (double x)
+    {
+        const double a = std::abs (x) * (0.5 + 6.0 * sens);
+        env += (a > env ? kA : kR) * (a - env);
+        sm += kS * (env - sm);                               // aaltoilu pois (muuten cutoff värähtelisi ääninopeudella)
+        return range * std::min (1.0, sm);
+    }
+    double level() const { return std::min (1.0, sm); }
+private:
+    double fs = 48000, env = 0, sm = 0, kS = 0.003, kA = 0.01, kR = 0.001, attackMs = 5, releaseMs = 150, sens = 0.5, range = 3.0;
+};
+
+// ---------------------------------------------------------------------------
+// Kaikki klassikot yhden tyyppivalitsimen takana (järjestys pysyvä: uudet loppuun)
+enum ClassicType { cMoog = 0, cSem, cMs20, cIr3109, cPolivoks, cWasp, cSteiner, cVcs3, cZPlane, cSerge, cClassicCount };
+inline const char* classicName (int t)
+{
+    static const char* n[] = { "Moog", "SEM", "MS-20", "IR3109", "Polivoks", "Wasp", "Steiner-Parker", "VCS3", "Z-plane", "Serge VCFQ" };
+    return (t >= 0 && t < cClassicCount) ? n[t] : "?";
+}
+
+class ClassicFilter
+{
+public:
+    void prepare (double fs, uint32_t seed = 1)
+    {
+        moog.prepare (fs, seed); sem.prepare (fs, seed); ms20.prepare (fs, seed); ir.prepare (fs, seed);
+        pol.prepare (fs, seed); wasp.prepare (fs, seed); sp.prepare (fs, seed); vcs.prepare (fs, seed);
+        zp.prepare (fs, seed); serge.prepare (fs, seed);
+    }
+    void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); }
+    void setType (int t) { if (t != type) { type = std::clamp (t, 0, (int) cClassicCount - 1); reset(); } }
+    int getType() const { return type; }
+    // kaikki asetukset kerralla; mode tulkitaan suodinkohtaisesti, morph = SEM:n LP-lovi-HP ja Z-planen morph
+    void set (double cutoff, double res, double drive, int mode, double morph, double analog)
+    {
+        auto apply = [&] (auto& f) { f.setCutoff (cutoff); f.setResonance (res); f.setDrive (drive); f.setMode (mode); f.setAnalog (analog); };
+        switch (type)
+        {
+            case cMoog: apply (moog); break;
+            case cSem: apply (sem); sem.setMode (-1); sem.setMorph (morph); break;
+            case cMs20: apply (ms20); break;
+            case cIr3109: apply (ir); break;
+            case cPolivoks: apply (pol); break;
+            case cWasp: apply (wasp); break;
+            case cSteiner: apply (sp); break;
+            case cVcs3: apply (vcs); break;
+            case cZPlane: apply (zp); zp.setMorph (morph); break;
+            default: apply (serge); break;
+        }
+    }
+    float process (float x, double fmOct = 0.0)
+    {
+        switch (type)
+        {
+            case cMoog: return moog.process (x, fmOct);
+            case cSem: return sem.process (x, fmOct);
+            case cMs20: return ms20.process (x, fmOct);
+            case cIr3109: return ir.process (x, fmOct);
+            case cPolivoks: return pol.process (x, fmOct);
+            case cWasp: return wasp.process (x, fmOct);
+            case cSteiner: return sp.process (x, fmOct);
+            case cVcs3: return vcs.process (x, fmOct);
+            case cZPlane: return zp.process (x, fmOct);
+            default: return serge.process (x, fmOct);
+        }
+    }
+    // viive: Z-plane on peruskellossa (0), muut 2x ylinäytteistettyjä
+    int latency() const { return type == cZPlane ? 0 : Oversampler2x::latency(); }
+    SergeVcfq& sergeFilter() { return serge; }
+
+private:
+    int type = cMoog;
+    MoogLadder moog; SemSvf sem; Korg35 ms20; Ir3109 ir; Polivoks pol; Wasp wasp; SteinerParker sp; Vcs3 vcs; ZPlane zp; SergeVcfq serge;
+};
+} // namespace kh
