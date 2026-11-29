@@ -254,6 +254,49 @@ Mitattu suoritinkuorma (`tests/reverbs_test.cpp`, 48 kHz, yksi ydin): Toisaalla,
 Viritetty ja Valo 1,5–2 %, Parvikaiku ~10 % (512 iskua kanavaa kohti; pitkä 60 s:n tekstuuri ~15 %, koska
 lukeminen hyppii isossa puskurissa).
 
+## Delayt (`Delays.h`, nimiavaruus `kfx`)
+
+Kahdeksan delayta. **Luotain** on Qu-Bit Nautiluksen manuaalin pohjalta tehty oma toteutus, ei emulaatio.
+Muut jatkavat kaikujen ideoita (spektrinen jäädytys, moodit, parvi) ja lo-fi-suuntaa (nauha, BBD,
+aliasoiva digitaalinen). Vaatii `Reverbs.h`:n (yhteiset palikat). Ei JUCEa.
+
+| Luokka | Esikuva / idea | Mitä tekee |
+|---|---|---|
+| `kfx::Luotain` | Qu-Bit **Nautilus** | 4 linjaa kanavaa kohti. **Sensors** (aktiiviset parit 1–4), **Dispersal** (linja i ajassa t·(1+i·d)), **Reversal** (0–8 takaperin soivaa linjaa järjestyksessä 1L…4R), **Resolution** (2 tahtia … 1/512, pisteelliset ja triolit: `resolutionSeconds(bpm, i)`). Viivetilat **Fade / Doppler / Shimmer / De-Shimmer** (väli 1–12 puolisävelaskelta), feedback-tilat **Normal / Ping Pong / Cascade / Adrift**. **Chroma** feedbackissa: Absorptio (LP4), Kuohu (HP4), Taittuminen (bittimurska, kiinteät asetukset), Pulssi (saturaatio), Toimintahäiriö (taittaja), SOS (särö). **Freeze** = beat repeat (jäätyneestä puskurista uusia rytmejä aikaa vaihtamalla), **Purge**, **Sonar** (porrastettu CV `sonarCv()` ja portti `sonarGate()`) |
+| `kfx::Spektriviive` | spektrinen delay | Jokaisella taajuuskaistalla oma viive: **kallistus** (diskantit tai bassot myöhemmin) ja **hajonta** (sirisevä, hajoava kaiku). Kaistakohtainen feedback ja vaimennus, **sävelsiirto feedbackissa** (spiraali ylös/alas) ja **spektrin jäädytys** |
+| `kfx::Rakeviive` | granulaarinen delay | Grainit (10–500 ms, 1–100 / s) luetaan puskurista viiveen ympäriltä: **sävel** ja hajonta (myös kvantisoitu oktaaveihin, kvintteihin ja kvartteihin), **spray**, **takaperin**-todennäköisyys, leveys, feedback pilveen ja **jäädytys** |
+| `kfx::Kasetti` | nauhakaiku | Wow (hidas + ajelehtiva), flutter, **kuluminen** (kaista 14 kHz → ~2 kHz, basso ohenee), nauhakohina, saturaatio, katkot, kolme lukupäätä (1/3, 2/3, 1). Itseoskilloi, kun feedback > 1 |
+| `kfx::Bbd` | bucket brigade | Oikeasti kellotettu: 512–4096 astetta, kello = asteet / (2 · aika). Pitkillä ajoilla kello laskee ja kaista kapenee, ja **ilman anti-alias-suodinta signaali laskostuu** kellon ympäri (mitattu: 6 kHz → 2,2 kHz, +54 dB). Kompanderi (2:1 / 1:2, hengittää), kohina, kellomodulaatio |
+| `kfx::Digiviive` | varhainen digitaalinen delay | Sisäinen taajuus 1–48 kHz ja bitit 4–16 (+ μ-law). **Aliasointi** 0..1: 0 = 8-napaiset suotimet, 1 = paljas laskostuminen ja porrasmainen lähtö eli peilikuvat (mitattu +43 dB / +57 dB). **Kiinteä muisti**: pitkä aika laskee taajuutta kuten vanhoissa laitteissa. Bittivirheet ja glitch-hypyt |
+| `kfx::Sointuviive` | Viritetty-kaiun idea | Feedback kulkee valittujen sävelten moodien läpi (pankki normitettu ykköseen), joten jokainen toisto **kiteytyy sointua kohti** (mitattu A vs vierussävelet −1,5 → +52 dB). MIDI-sävelet ja jäädytys |
+| `kfx::Parviviive` | Parvikaiun idea | 2–32 iskua, joiden voimakkuus seuraa **tekstuuria** ja ajoitus **kaarta** (tasaväli, kiihtyvä "pomppiva pallo", hidastuva). Hajonta, leveys ja **parvi**: jokainen isku ajelehtii omaa polkuaan (surina, kuoro). Feedback pisimmästä iskusta |
+
+```cpp
+#include "Delays.h"
+
+kfx::Luotain nautilus;
+nautilus.prepare(sampleRate, 10.0);                       // suurin aika linjaa kohti (s)
+nautilus.setTime(kfx::Luotain::resolutionSeconds(bpm, 9)); // 1/8
+nautilus.setSensors(0.6); nautilus.setDispersal(0.3); nautilus.setReversal(0.25);
+nautilus.setFeedback(0.6); nautilus.setMix(0.4);
+nautilus.setDelayMode(kfx::Luotain::Shimmer); nautilus.setShimmerInterval(12);
+nautilus.setFeedbackMode(kfx::Luotain::PingPong);
+nautilus.setChroma(kfx::Luotain::Absorptio, 0.3);
+nautilus.setFreeze(gate);                                 // beat repeat
+
+kfx::Spektriviive spd;  spd.prepare(sampleRate);  spd.set(0.3, 0.6, 0.4); spd.setTilt(0.5); spd.setScatter(0.3); spd.setShift(7);
+kfx::Rakeviive grain;   grain.prepare(sampleRate); grain.set(0.4, 0.12, 20, 0.4, 0.5); grain.setPitch(0, 12, true); grain.setReverse(0.3);
+kfx::Kasetti tape;      tape.prepare(sampleRate);  tape.set(0.35, 0.5, 0.4); tape.setTape(0.3, 0.3, 0.4, 0.2, 0.3, 0.05); tape.setHeads(4);
+kfx::Bbd bbd;           bbd.prepare(sampleRate);   bbd.setStages(3); bbd.set(0.5, 0.5, 0.4); bbd.setAntiAlias(0.0); bbd.setColor(0.3, 0.7);
+kfx::Digiviive digi;    digi.prepare(sampleRate);  digi.set(0.3, 0.5, 0.4); digi.setRate(8000); digi.setBits(8); digi.setAlias(1.0);
+kfx::Sointuviive chord; chord.prepare(sampleRate); chord.setNotes(0x091); chord.set(0.375, 0.8, 0.8, 0.5);
+kfx::Parviviive swarm;  swarm.prepare(sampleRate); swarm.set(1.0, 12, 0.3, 0.5); swarm.setTexture(0); swarm.setCurve(0.7); swarm.setSwarm(0.4, 0.5);
+// kaikilla: process(l, r) näyte kerrallaan
+```
+
+Mitattu suoritinkuorma (`tests/delays_test.cpp`, raskaat asetukset, 48 kHz): 0,4–2,3 % kukin.
+Muisti: Luotain 2 × aika × 8 linjaa (10 s → ~30 Mt), muut muutamia megatavuja.
+
 ## Käyttö
 
 ```cpp
@@ -303,6 +346,11 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 30.11.2026
+
+- `Delays.h` (uusi): kahdeksan delayta: Luotain (Qu-Bit Nautilus -henkinen), Spektriviive, Rakeviive, Kasetti,
+  Bbd, Digiviive, Sointuviive ja Parviviive. Lisäksi testit (`tests/delays_test.cpp`) ja näytteet `dl*`.
 
 ## Muutokset 29.11.2026
 
@@ -475,6 +523,39 @@ Kuivat lähteet: `rv00_kuiva_rummut.mp3` (kaksi tahtia, 120 BPM) ja `rv01_kuiva_
 | `rv72_parvi_turpoaminen.mp3` | Turpoaminen 3 s: kaiku paisuu ja katkeaa |
 | `rv73_parvi_sirpaleet_pitka.mp3` | Sirpaleet 9 s, harva parvi |
 
+### Delayt
+
+Kuivat lähteet: `dl00_kuiva_rummut.mp3`, `dl01_kuiva_soinnut.mp3` ja `dl02_kuiva_melodia.mp3` (120 BPM). Stereo.
+
+| Tiedosto | Mitä |
+|---|---|
+| `dl10_luotain_pingpong_sensors.mp3` | Luotain: 1/8, Sensors 3 paria, Dispersal, Ping Pong |
+| `dl11_luotain_shimmer.mp3` | Shimmer +12: jokainen toisto oktaavia ylempänä |
+| `dl12_luotain_adrift_reversal.mp3` | Adrift, kaikki 4 paria, puolet linjoista takaperin |
+| `dl13_luotain_doppler_murska.mp3` | Doppler: aika vaihtuu kesken (sävel taipuu), Chromana bittimurska |
+| `dl14_luotain_freeze_beatrepeat.mp3` | Freeze 2–9 s rummuilla, Resolution vaihtuu jäätyneenä (beat repeat) |
+| `dl15_luotain_cascade_taittaja.mp3` | Cascade ja taittaja feedbackissa |
+| `dl20_spektri_diskantit_myohassa.mp3` | Spektriviive, kallistus +0,8: rumpujen diskantit kaikuvat myöhemmin |
+| `dl21_spektri_hajonta_kvinttispiraali.mp3` | Hajonta 0,8 ja +7 puolisävelaskeleen siirto feedbackissa |
+| `dl22_spektri_jaatyminen.mp3` | Spektrin jäädytys soinnuilla 1,6–7 s |
+| `dl30_rake_oktaavipilvi.mp3` | Rakeviive: kvantisoitu hajonta (oktaavit, kvintit), spray |
+| `dl31_rake_takaperin_alas.mp3` | 80 % takaperin, oktaavi alas |
+| `dl32_rake_jaatyva_pilvi.mp3` | Pienet grainit rummuista, jäädytys 2,5–11 s |
+| `dl40_kasetti_perus.mp3` | Kasetti, maltillinen nauha |
+| `dl41_kasetti_kulunut.mp3` | Kulunut nauha: wow, kohina, katkot, tumma |
+| `dl42_kasetti_kolme_paata_itseoskillointi.mp3` | Kolme lukupäätä ja feedback 1,02 |
+| `dl50_bbd_lammin.mp3` | BBD 2048 astetta, kevyt modulaatio |
+| `dl51_bbd_laskostuva.mp3` | BBD 4096 astetta, 0,6 s ilman anti-aliasia: laskostuu |
+| `dl52_bbd_aikaliuku.mp3` | Aika liukuu: kellon mukana kaista ja sävel |
+| `dl60_digi_siisti_12k.mp3` | Digiviive 12 kHz / 12 bittiä, aliasointi 0 |
+| `dl61_digi_aliasoiva_6k.mp3` | 6 kHz / 8 bittiä, aliasointi 1 (peilikuvat) |
+| `dl62_digi_aliasointi_liuku.mp3` | Sisäinen taajuus liukuu 2,5–16,5 kHz, aliasointi 1 |
+| `dl63_digi_glitch.mp3` | μ-law, glitch-hypyt ja bittivirheet rummuilla |
+| `dl70_sointu_rummut_amolliin.mp3` | Sointuviive: rumpujen toistot kiteytyvät A-mollisoinnuksi |
+| `dl71_sointu_jaatyva.mp3` | Dm7-sointu jäädytettynä 3,5–11 s |
+| `dl80_parvi_pomppiva_pallo.mp3` | Parviviive: 10 iskua, kiihtyvä kaari |
+| `dl81_parvi_surina.mp3` | 24 iskua, Aalto-tekstuuri, parvi ja leveys |
+
 ## Rakentaminen
 
 ```sh
@@ -490,10 +571,12 @@ g++ -std=c++17 -O2 -Iinclude tests/pll_test.cpp -o pll_test && ./pll_test
 g++ -std=c++17 -O2 -Iinclude tests/radio_test.cpp -o radio_test && ./radio_test
 g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./classics_test
 g++ -std=c++17 -O2 -Iinclude tests/reverbs_test.cpp -o reverbs_test && ./reverbs_test
+g++ -std=c++17 -O2 -Iinclude tests/delays_test.cpp -o delays_test && ./delays_test
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples
 g++ -std=c++17 -O2 -Iinclude demos/render_reverbs.cpp -o render_reverbs && ./render_reverbs samples   # kaiut (stereo)
+g++ -std=c++17 -O2 -Iinclude demos/render_delays.cpp -o render_delays && ./render_delays samples      # delayt (stereo)
 ```
 
 ## Ideoita myöhemmäksi
