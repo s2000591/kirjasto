@@ -188,6 +188,72 @@ Alun perin Pum-rumpusyntikasta. Ei JUCEa.
 | `DelayLine` | lyhyt viivelinja (kampa, Haas, viivekompensointi) |
 | `Rng` | toistettava xorshift-satunnaisluku |
 
+## Kaiut (`Reverbs.h`, nimiavaruus `kfx`)
+
+Seitsemän "outoa" kaikua. Ne on tehty MusicRadarin jutun [*We tested 7 of the weirdest reverb plugins*](https://www.musicradar.com/music-tech/we-werent-going-to-make-just-another-reverb-that-would-be-boring-we-tested-7-of-the-weirdest-reverb-plugins)
+ja Artists in DSP:n MYONin julkisten kuvausten pohjalta. **Ne ovat omia algoritmeja, eivät kopioita.**
+Alkuperäisten koodia tai sisäistä toteutusta ei ole nähty, joten ääni on samaa henkeä, ei sama. Ei JUCEa.
+
+| Luokka | Esikuva | Mitä tekee |
+|---|---|---|
+| `kfx::Toisaalla` | Artists in DSP **MYON** | Rekursiivinen kaiku: märkä palaa omaan sisääntuloonsa. **Somewhere Else** (`somewhere`) siirtää 8-linjaisen FDN:n pituudet puolikkaaseen perusjaksoon. Silloin Hadamard-verkon moodit asettuvat täsmälleen harmoniseen sarjaan, ja rekursio ylläpitää niitä: 0 = puhdas huone, ~0,6 = soiva, 0,85+ = itseään ylläpitävä droone, joka paljastaa materiaalin resonanssit. Koko = perussävel (40–320 Hz), pitch kasaantuu rekursiossa (shimmer-spiraali) |
+| `kfx::Luola` | AberrantDSP **Lair** | Viisi laitetta, joista kaksi rinnakkain omilla tasoillaan ja leveyksillään: **Artefakti** (vääntynyt jousi, rämisevä), **Peili** (levy, jonka häntä peilataan takaperin), **Repeämä** (luola, jonka linjat taipuvat satunnaisesti), **Kaskadi** (diffusoituvat ping-pong-kaiut), **Parvi** (16 surisevaa viivettä). Warp, sävy ja koko vaikuttavat jokaisessa laitteessa eri asioihin, samoin kaksi modulaattoria (sini-LFO ja liukuva satunnainen) |
+| `kfx::Spektrikaiku` | ADPTR **Utopia** + BLEASS **Spectral Reverb** | STFT-kaiku: jokaisen taajuuskaistan energia vaimenee rekursiivisesti omaa tahtiaan, ja ääni syntetisoidaan uudelleen satunnaisilla vaiheilla. **Kartat**: decay ja leveys taajuuden mukaan. Lisäksi shimmer (energia siirtyy oktaavin/kvintin päähän), sumennus, spektrinen portti, resonanssi (huiput korostuvat), sileys (kohinamaisesta laulavaan) ja jäädytys. Taso pysyy samana decaysta riippumatta |
+| `kfx::Meri` | Arturia **REV Ocean** | Yksinkertainen hall ja kolme makroa yhdellä määrä-nupilla: **Syvyys** (käänteinen kaiku ja oktaavi alas, joka kiertää takaisin kaikuun), **Vaahto** (kuusi laajenevaa, resonoivaa "kuplakampaa"), **Vuorovesi** (8-vaiheinen faaseri puolisatunnaisella pyyhkäisyllä). Kaiun koko ja decay muokkaavat makroja |
+| `kfx::Viritetty` | Eventide **Temperance** | Kaiku, jonka sävy määräytyy valituista sävelistä: moodit kaikissa oktaaveissa (30 Hz – 12 kHz). **Temper** +1 soittaa moodit kaiun päällä, −1 loveaa ne pois (mitattu A:lle +16 dB / −30 dB). **Nuotin leveys** 1–200 senttiä. Sävelet maskina tai MIDI:nä (`noteOn`/`noteOff`) |
+| `kfx::Valo` | Lese **Hikari** | 90-luvun digitaalinen levykaiku (Dattorron hahmo, vintage = liukulukumantissa 15 → 9 bittiä ja kaistanrajaus) ja satunnaisuus. **Kartta** (x, y) määrää satunnaisgeneraattorien luonteen, ja sama paikka antaa aina saman luonteen. **Autopilotti** kuljettaa paikkaa. Neljä **anomaliaa**: Jää (jäätyy), Pudotus (oktaavi alas tankissa), Kipinä (näytteistys ja bitit alas), Kuilu (tankki venyy). Läheisyys on luettavissa käyttöliittymää varten (`anomalyProximity`). **Illuusio** syöttää käännettyjä graineja kaikuun ja kuristaa sen yläpäässä kokonaan |
+| `kfx::Parvikaiku` | Soundtoys **SpaceBlender** | Tekstuuri (0,1–60 s) muotoilee velvet-kohinaimpulssin, jonka läpi tulo konvoloituu. Kaiku seuraa tekstuurin rytmiä ja loppuu tarkasti tekstuurin lopussa. Tekstuurit: Hajoava, Portti, Pulssi, Turpoaminen, Käänteinen, Sirpaleet, Aalto ja Oma (piirretty taulukko). Myöhemmät iskut tummuvat, ja pitkillä tekstuureilla parvi harvenee kuuluviksi iskuiksi |
+
+Kaikki kaiut ovat stereo sisään ja ulos: `process(l, r)` käsittelee yhden näytteen paikallaan. Märällä on pehmeä katto
+(huippu ≤ 0,9), joten feedback-tilat eivät räjähdä. Setterit lasketaan blokin välein.
+
+```cpp
+#include "Reverbs.h"
+
+kfx::Toisaalla myon;
+myon.prepare(sampleRate);
+//       somewhere, decay, size, pitch (st), mod, dry, wet
+myon.set(0.7,       0.6,   0.5,  0.0,       0.3, 1.0, 0.6);
+myon.process(l, r);
+
+kfx::Luola lair;
+lair.prepare(sampleRate);
+lair.setDevices(kfx::Luola::Peili, kfx::Luola::Parvi); // B = -1 -> vain A
+lair.setSlot(1, 0.7, 1.3);                              // paikka B: taso, leveys
+lair.set(0.6, 0.5, 0.6, 0.4, 0.5);                      // koko, decay, sävy, warp, mix
+lair.setMods(0.3, 0.4, 1.5, 0.5);                       // LFO Hz, syvyys, satunnainen Hz, syvyys
+
+kfx::Spektrikaiku spec;
+spec.prepare(sampleRate);
+spec.set(4.0, 20.0, 0.1, 0.9, 0.5);  // decay s, predelay ms, attack, width, mix
+spec.setDecayMap(0.3, 1.0, 3.0);     // 100 Hz / 1 kHz / 10 kHz
+spec.setShimmer(0.5, 12.0); spec.setResonance(0.4); spec.setSmooth(0.5);
+// märkä on latency() = 1536 näytettä myöhässä
+
+kfx::Meri ocean;
+ocean.prepare(sampleRate);
+ocean.set(0.6, 0.6, 0.5, 20.0, 0.4); // koko, decay, sävy, predelay ms, mix
+ocean.setMacro(kfx::Meri::Vaahto, 0.7);
+
+kfx::Viritetty temp;
+temp.prepare(sampleRate);
+temp.setNotes(0x091);                // C, E, G (bitti = sävelluokka, C = 0)
+temp.set(0.5, 0.6, 0.6, 0.8, 20.0, 0.5); // koko, decay, sävy, temper −1..1, leveys senttiä, mix
+
+kfx::Valo hikari;
+hikari.prepare(sampleRate, seed);
+hikari.set(0.5, 0.55, 0.5, 15.0, 0.45); // koko, decay, sävy, predelay ms, mix
+hikari.setMap(x, y); hikari.setChaos(0.5); hikari.setAutopilot(0.0); hikari.setIllusion(0.2); hikari.setVintage(0.4);
+
+kfx::Parvikaiku blender;
+blender.prepare(sampleRate, 60.0);   // suurin tekstuurin pituus (muisti: 60 s ≈ 11 Mt)
+blender.set(2.0, kfx::Parvikaiku::Pulssi, 0.6, 0.2, 0.6, 0.5); // pituus s, tekstuuri, sävy, mod, tiheys, mix
+```
+
+Mitattu suoritinkuorma (`tests/reverbs_test.cpp`, 48 kHz, yksi ydin): Toisaalla, Luola, Spektrikaiku, Meri,
+Viritetty ja Valo 1,5–2 %, Parvikaiku ~10 % (512 iskua kanavaa kohti; pitkä 60 s:n tekstuuri ~15 %, koska
+lukeminen hyppii isossa puskurissa).
+
 ## Käyttö
 
 ```cpp
@@ -240,6 +306,8 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.11.2026
 
+- `Reverbs.h` (uusi): seitsemän kaikua, MYON- ja MusicRadarin "oudoimmat kaiut" -henkiset: Toisaalla, Luola,
+  Spektrikaiku, Meri, Viritetty, Valo ja Parvikaiku. Lisäksi testit (`tests/reverbs_test.cpp`) ja näytteet `rv*`.
 - `Drums.h` (uusi): Pumin kohinalähteet, piirrettävä verho, murska, pieni huone ja viivelinja.
 
 - **Z-plane 2**: seitsemän osaa, kolme akselia, sisäinen saturaatio ja kuusi uutta kuutiota (näytteet `z*`).
@@ -376,6 +444,37 @@ Rumpukuvio 140 BPM (potku, hihat, virveli) resonaattorin läpi, mix 0,6 (kielet 
 | `m06_kieli_soinnut.mp3` | StringResonator, sävel vaihtuu kahden sekunnin välein |
 | `m07_kieli_ruoste.mp3` | StringResonator 55 Hz, ruoste 0,6 |
 
+### Kaiut
+
+Kuivat lähteet: `rv00_kuiva_rummut.mp3` (kaksi tahtia, 120 BPM) ja `rv01_kuiva_soinnut.mp3` (neljä sointuiskua). Molempien perässä on hiljaisuutta, jotta häntä kuuluu. Stereo.
+
+| Tiedosto | Mitä |
+|---|---|
+| `rv10_toisaalla_huone.mp3` | Toisaalla, Somewhere Else 0: tavallinen huone |
+| `rv11_toisaalla_resonoiva.mp3` | Somewhere Else 0,65: moodit alkavat soida |
+| `rv12_toisaalla_droone.mp3` | Somewhere Else 1: rummut synnyttävät itseään ylläpitävän harmonisen droonin |
+| `rv13_toisaalla_liuku.mp3` | Somewhere Else liukuu 0 → 1 kymmenessä sekunnissa, koko huojuu |
+| `rv14_toisaalla_oktaavispiraali.mp3` | Pitch +12 ja rekursio: jokainen kierros oktaavia ylempänä |
+| `rv20_luola_artefakti.mp3` | Luola, Artefakti rummuilla |
+| `rv21_luola_peili.mp3` | Peili: levyn häntä takaperin |
+| `rv22_luola_repeama_parvi.mp3` | Repeämä ja Parvi rinnakkain |
+| `rv23_luola_kaskadi.mp3` | Kaskadi rummuilla |
+| `rv30_spektri_hall.mp3` | Spektrikaiku, perushall |
+| `rv31_spektri_shimmer.mp3` | Shimmer +12, sileys 0,6, sumennus |
+| `rv32_spektri_kartta_korkeat_soivat.mp3` | Decay-kartta: bassot lyhyitä, diskantit pitkiä (rummut) |
+| `rv33_spektri_jaatyva_resonanssi.mp3` | Resonanssi 0,8 ja jäädytys 2,2–7 s |
+| `rv40_meri_syvyys.mp3` … `rv42_meri_vuorovesi.mp3` | Meri: Syvyys, Vaahto (rummut), Vuorovesi, määrä 0,8 |
+| `rv50_viritetty_temper_plus.mp3` | Viritetty: rummut soivat A-mollisointua (Temper +1) |
+| `rv51_viritetty_temper_miinus.mp3` | Temper −1: A, C ja E lovettu pois kaiusta |
+| `rv60_valo_perus.mp3` | Valo, vintage 0,5 |
+| `rv61_valo_autopilotti.mp3` | Kaaos 0,9, autopilotti |
+| `rv62_valo_illuusio.mp3` | Illuusio 0,6: käännetyt grainit kaiussa |
+| `rv63_valo_anomalia_kipina.mp3` | Kipinä-anomalian päällä |
+| `rv70_parvi_pulssi.mp3` | Parvikaiku, Pulssi 2 s |
+| `rv71_parvi_portti_rummut.mp3` | Portti 0,35 s: portitettu 80-luvun rumpukaiku |
+| `rv72_parvi_turpoaminen.mp3` | Turpoaminen 3 s: kaiku paisuu ja katkeaa |
+| `rv73_parvi_sirpaleet_pitka.mp3` | Sirpaleet 9 s, harva parvi |
+
 ## Rakentaminen
 
 ```sh
@@ -390,9 +489,11 @@ g++ -std=c++17 -O2 -Iinclude tests/resonators_test.cpp -o resonators_test && ./r
 g++ -std=c++17 -O2 -Iinclude tests/pll_test.cpp -o pll_test && ./pll_test
 g++ -std=c++17 -O2 -Iinclude tests/radio_test.cpp -o radio_test && ./radio_test
 g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./classics_test
+g++ -std=c++17 -O2 -Iinclude tests/reverbs_test.cpp -o reverbs_test && ./reverbs_test
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples
+g++ -std=c++17 -O2 -Iinclude demos/render_reverbs.cpp -o render_reverbs && ./render_reverbs samples   # kaiut (stereo)
 ```
 
 ## Ideoita myöhemmäksi
