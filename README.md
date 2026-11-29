@@ -19,6 +19,13 @@ target_include_directories(Plugin PRIVATE lib/kirjasto/include)
 Lisää GitHub Actionsin checkout-vaiheeseen `submodules: true`. Kirjaston päivitys syntikkaan:
 `git submodule update --remote lib/kirjasto`, minkä jälkeen commit.
 
+## Turvaketju (`SafetyChain.h`, nimiavaruus `kh`)
+
+`kh::SafetyChain` ajetaan aina viimeisenä `processBlock`issa, eikä sitä voi ohittaa:
+NaN/inf-vahti (rikkinäinen näyte → hiljaisuus ja tilat nollaan) → DC-esto (~5 Hz) →
+limitteri (katto −1 dBFS, välitön isku, ~80 ms palautuminen, yhteinen vahvistus molemmille
+kanaville) → kova leikkuri ±1.0. Käyttö: `prepare(fs)`, `process(l, r, n)`.
+
 ## Suotimet (`KhFilters.h`, `AvaruusradioFilter.h`, nimiavaruus `kh`)
 
 | Luokka | Esikuva | Luonne |
