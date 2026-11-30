@@ -526,6 +526,8 @@ public:
     }
 
     int getType() const { return type; }
+    // Tarvitseeko paikkaa ajaa (OFF ilman käynnissä olevaa häivytystä ei koske signaaliin).
+    bool isActive() const { return type != rxOff || fade < 1.0; }
 
 private:
     void resetType(int t)
