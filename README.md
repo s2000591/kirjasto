@@ -320,6 +320,13 @@ nuppien nimet `rxKnobName(t, 0/1)`. Muistia varataan vain `prepare`ssa.
 | `rxDfs` (`kfx::Dfs`) | Digital Filter Simulator -henkinen kellotettu suodin: 4-tasoinen kvantisointi → 4-vaiheinen viive → hanojen painot | Clock 100 Hz – 20 kHz | Taps (LP → BP → HP → kampa) |
 | `rxDemux` (`kfx::Demux`) | Demux Phaser -henkinen: 6 allpassia, 3 bittiä valitsevat yhden 8 taajuussarjasta (liuku 4 ms) | Freq (¼× … 4×) | Feedback |
 
+**`kfx::PllTuner`** (mono, ei RxSlot-tyyppi vaan suodinmoodi; Avaruusradiossa Tunerin PLL-tila):
+`process(x, keskitaajuusHz, reso, mode)`. Esivalinta (kaistanpäästö) virittää "aseman", komparaattori
+hystereesillä antaa reunat `pll::Pll`ille, joka lukittuu niihin. Reso: pieni = kapea ja vakaa lukko,
+suuri = leveä, nopea, vähän vaimennettu ja lopulta luistava silmukka (ulina). Mode: 0 = asema,
+0,5 = heterodyni (asema × PLL, vihellys ja erotussävelet), 1 = pelkkä lukittu oskillaattori aseman
+voimakkuudella. Ilman asemaa PLL palaa hitaasti virityskohtaan.
+
 Omia toteutuksia yleisistä menetelmistä (ei valmistajien piirejä tai firmwarea).
 
 ## Käyttö
@@ -375,7 +382,7 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 ## Muutokset 30.11.2026
 
 - **Radioefektit** (`RadioFx.h`): EME, WHISTLER, SSB, AGC, LINK, SFERICS, JAMMER, DFS ja DEMUX sekä
-  `RxSlot`-efektipaikka. Tehty Avaruusradion v4:n RX-paikkoihin. Testit `tests/radiofx_test.cpp`,
+  `RxSlot`-efektipaikka ja PLL-radiovirittin `PllTuner`. Tehty Avaruusradion v4:n RX-paikkoihin. Testit `tests/radiofx_test.cpp`,
   näytteet `samples/rx*.mp3` (`demos/render_radiofx.cpp`).
 
 - `Delays.h` (uusi): kahdeksan delayta: Luotain (Qu-Bit Nautilus -henkinen), Spektriviive, Rakeviive, Kasetti,

@@ -93,6 +93,30 @@ int main()
         char b[96]; std::snprintf(b, 96, "DEMUX: bitti muuttaa 500 Hz:n tasoa (%.3f vs %.3f)", g0, g1);
         check(std::abs(g0 - g1) > 0.02, b);
     }
+    { // PLL-virittin: lukittuu lähellä virityskohtaa olevaan säveleen, äärellinen kaikilla asetuksilla
+        PllTuner t; t.prepare(fs);
+        double avg = 0;
+        for (int i = 0; i < 144000; ++i)
+        {
+            t.process(0.5 * std::sin(2 * kPiFx * 470.0 * i / fs), 440.0, 0.4, 1.0);
+            if (i >= 96000) avg += t.frequency() / 48000.0;
+        }
+        char b[96]; std::snprintf(b, 96, "PLL lukittuu 470 Hz:iin (keskitaajuus %.1f Hz)", avg);
+        check(std::abs(avg - 470.0) < 5.0, b);
+        bool fin = true; double pk = 0;
+        for (double reso : { 0.0, 0.5, 1.0 })
+            for (double mode : { 0.0, 0.5, 1.0 })
+            {
+                PllTuner u; u.prepare(fs);
+                for (int i = 0; i < 48000; ++i)
+                {
+                    const double y = u.process(0.8 * U(rng) + 0.5 * std::sin(i * 0.07), 300.0 + 200.0 * std::sin(i * 1e-4), reso, mode);
+                    fin = fin && std::isfinite(y); pk = std::max(pk, std::abs(y));
+                }
+            }
+        std::snprintf(b, 96, "PLL-virittin aarellinen kaikilla asetuksilla (huippu %.2f)", pk);
+        check(fin && pk < 4.0, b);
+    }
     std::printf("%s\n", fails == 0 ? "KAIKKI OK" : "VIRHEITA");
     return fails == 0 ? 0 : 1;
 }

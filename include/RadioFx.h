@@ -18,6 +18,9 @@
 //             4-vaiheinen viive → hanojen painot (alipäästö ↔ kaistanpäästö ↔ ylipäästö ↔ kampa)
 //   Demux     Demux Phaser -henkinen: 6 allpass-astetta, kolme bittiä (RxContext::bitA/B/C)
 //             valitsevat yhden kahdeksasta taajuussarjasta → rytmisesti hyppivä vaihe
+//   PllTuner  PLL-"radiovirittin" (Giant B0n0 -henkinen, mono): esivalinta virittää aseman,
+//             PLL lukittuu sen taajuuteen ja ulisee, liukuu ja luistaa (ei RxSlot-tyyppi:
+//             suodinmoodi, Avaruusradiossa Tunerin PLL-tila)
 //
 // Kaikilla sama rajapinta: prepare(fs), reset(), set(a, b) (molemmat 0..1, merkitys rxKnobName),
 // process(l, r, ctx) yksi stereonäyte paikallaan (palauttaa käsitellyn signaalin, kuiva mukana).
@@ -29,6 +32,7 @@
 #include <cstdint>
 #include <vector>
 #include "Fx.h"
+#include "pll/Pll.h"
 
 namespace kfx
 {
@@ -444,6 +448,78 @@ struct Demux
         l = 0.5 * (l + xl);
         r = 0.5 * (r + xr);
     }
+};
+
+// ---------------------------------------------------------------------------------------------------
+// PLL-radiovirittin (mono). process(x, keskitaajuus, reso, mode):
+//   keskitaajuus = virityskohta (esivalinnan kaistanpäästö + PLL:n lepotaajuus)
+//   reso 0..1    = kaappaus: pieni = kapea esivalinta, hidas ja vakaa lukko; suuri = leveä, nopea,
+//                  vähän vaimennettu ja lopulta luistava silmukka (ulina ja rahina)
+//   mode 0..1    = lähtö: 0 = esivalittu asema, 0,5 = heterodyni (asema × PLL: erotussävelet,
+//                  vihellys), 1 = pelkkä lukittu PLL-oskillaattori (seuraa aseman voimakkuutta)
+// Ilman lukittavaa signaalia PLL palaa hitaasti virityskohtaan ("kohinan seassa etsivä virittin").
+class PllTuner
+{
+public:
+    void prepare(double sampleRate)
+    {
+        fs = sampleRate;
+        loop.prepare(static_cast<float>(fs));
+        loop.setComparator(pll::Pll::Comparator::Edge);
+        reset();
+    }
+    void reset()
+    {
+        loop.reset();
+        pre.reset(); post.reset();
+        env = 0; high = false; vco = 0;
+        loop.jumpTowards(440.0f, 1.0f);
+    }
+    double process(double x, double centerHz, double reso, double mode)
+    {
+        centerHz = std::clamp(centerHz, 20.0, 0.4 * fs);
+        reso = std::clamp(reso, 0.0, 1.0);
+        mode = std::clamp(mode, 0.0, 1.0);
+
+        // Esivalinta: kaistanpäästö virityskohtaan (Q 1,5 … 0,5 – leveämpi kun reso nousee).
+        double bp, hp;
+        pre.set(centerHz, 1.5 - reso, fs);
+        pre.tick(x, bp, hp);
+        const double station = bp;
+
+        // Komparaattori hystereesillä -> referenssin reunat PLL:lle.
+        env += (std::abs(station) > env ? 0.01 : 0.0005) * (std::abs(station) - env);
+        const double th = 0.1 * env + 1.0e-5;
+        bool edge = false;
+        if (! high && station > th) { high = true; edge = true; }
+        else if (high && station < -th) high = false;
+
+        loop.setTrackSpeed(static_cast<float>(0.15 + 0.6 * reso));
+        loop.setDamping(static_cast<float>(0.9 - 0.75 * reso));
+        loop.setChaos(static_cast<float>(std::max(0.0, (reso - 0.7) / 0.3) * 0.6));
+        // Paluu virityskohtaan: hidas veto, jottei PLL karkaa pysyvästi toiselle asemalle.
+        loop.jumpTowards(static_cast<float>(centerHz), static_cast<float>(env < 1.0e-3 ? 2.0e-4 : 1.0e-6));   // ilman asemaa nopeammin
+        const auto o = loop.process(edge, high);
+
+        // PLL-oskillaattori (kolmio, pehmeämpi kuin kantti) aseman voimakkuudella; pieni pohjataso,
+        // jotta virittimen ulina kuuluu myös hiljaisissa kohdissa.
+        vco = o.triangle * (2.5 * env + 0.02);
+        const double het = station * (o.square >= 0 ? 1.0 : -1.0);   // heterodyni (kytkevä sekoitin)
+        post.set(std::min(6000.0, 0.45 * fs), 0.7, fs);
+        double lp = post.tick(het, bp, hp);
+        double y;
+        if (mode < 0.5) y = station + (lp - station) * (mode * 2.0);
+        else            y = lp + (vco - lp) * ((mode - 0.5) * 2.0);
+        return std::isfinite(y) ? y : (reset(), 0.0);
+    }
+    double frequency() const { return static_cast<double>(loop.frequency()); }
+    double phaseDelta() const { return static_cast<double>(loop.phaseDelta()); }
+
+private:
+    double fs = 48000, env = 0, vco = 0;
+    bool high = false;
+    pll::Pll loop;
+    Svf pre, post;
 };
 
 // ---------------------------------------------------------------------------------------------------
