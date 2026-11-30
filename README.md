@@ -297,6 +297,31 @@ kfx::Parviviive swarm;  swarm.prepare(sampleRate); swarm.set(1.0, 12, 0.3, 0.5);
 Mitattu suoritinkuorma (`tests/delays_test.cpp`, raskaat asetukset, 48 kHz): 0,4–2,3 % kukin.
 Muisti: Luotain 2 × aika × 8 linjaa (10 s → ~30 Mt), muut muutamia megatavuja.
 
+## Radioefektit (`RadioFx.h`, nimiavaruus `kfx`)
+
+Avaruus- ja radioteemaiset efektit, tehty Avaruusradion RX-efektipaikkoihin (v4). Yhteinen rajapinta:
+`prepare(fs)`, `reset()`, `set(a, b)` (molemmat 0..1), `process(l, r, ctx)` yksi stereonäyte paikallaan
+(palauttaa käsitellyn signaalin kuiva mukaan lukien). `kfx::RxContext` tuo ulkoiset ohjaukset: bitit
+`bitA`, `bitB`, `bitC` (esim. logiikkaportit ja rekisterin bitti) ja hitaan kaaoksen `drift` (-1..1).
+
+`kfx::RxSlot` = yksi efektipaikka: `set(tyyppi, mix, a, b)`, tyypin vaihto ristihäivyttää 30 ms, märällä
+pehmeä katto (≤ 0,9) ja NaN-suoja. Tyypit `kfx::RxType` (uudet aina loppuun), nimet `rxTypeName(t)`,
+nuppien nimet `rxKnobName(t, 0/1)`. Muistia varataan vain `prepare`ssa.
+
+| Tyyppi | Mitä | A | B |
+|---|---|---|---|
+| `rxEme` (`kfx::Eme`) | Kuukaiku (Earth–Moon–Earth): kaistanrajattu kaiku, hidas QSB-häipyminen, Doppler-huojunta, pieni uudelleenkierto | Time 0,8–4 s | Fade (häipyminen + huojunta) |
+| `rxWhistler` (`kfx::Whistler`) | 48 asteen allpass-dispersio: iskut venyvät laskeviksi vihellyksiksi (VLF-whistlerit) | Disp | Tone (1,5–12 kHz) |
+| `rxSsb` (`kfx::Ssb`) | Taajuussiirto Hilbert-muuntimella (Niemitalon allpass-parit), "väärin viritetty SSB" | Shift −400…+400 Hz | Wobble (satunnainen ryömintä + `drift`) |
+| `rxAgc` (`kfx::Agc`) | Vastaanottimen AGC: hiljaiset kohdat nousevat ja kohina niiden mukana, äänekkäät pumppaavat | Speed | Noise |
+| `rxLink` (`kfx::Link`) | DEEP SPACE LINK: bittisyvyys 4–14, satunnaiset katkot (liukumilla), näytetaajuuden pudotukset, bittivirheet | Signal (laatu) | Events (tiheys) |
+| `rxSferics` (`kfx::Sferics`) | Ilmastolliset napsahdukset kerroksena: Poisson-ajoitus, raskashäntäiset voimakkuudet, satunnainen stereopaikka | Rate 0,5–40 / s | Tone 1–7 kHz |
+| `rxJammer` (`kfx::Jammer`) | Häirintälähetin ("bubble jammer"): pyyhkäisevä, kupliva sävy kerroksena | Sweep 0,2–12 Hz | Height |
+| `rxDfs` (`kfx::Dfs`) | Digital Filter Simulator -henkinen kellotettu suodin: 4-tasoinen kvantisointi → 4-vaiheinen viive → hanojen painot | Clock 100 Hz – 20 kHz | Taps (LP → BP → HP → kampa) |
+| `rxDemux` (`kfx::Demux`) | Demux Phaser -henkinen: 6 allpassia, 3 bittiä valitsevat yhden 8 taajuussarjasta (liuku 4 ms) | Freq (¼× … 4×) | Feedback |
+
+Omia toteutuksia yleisistä menetelmistä (ei valmistajien piirejä tai firmwarea).
+
 ## Käyttö
 
 ```cpp
@@ -348,6 +373,10 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 30.11.2026
+
+- **Radioefektit** (`RadioFx.h`): EME, WHISTLER, SSB, AGC, LINK, SFERICS, JAMMER, DFS ja DEMUX sekä
+  `RxSlot`-efektipaikka. Tehty Avaruusradion v4:n RX-paikkoihin. Testit `tests/radiofx_test.cpp`,
+  näytteet `samples/rx*.mp3` (`demos/render_radiofx.cpp`).
 
 - `Delays.h` (uusi): kahdeksan delayta: Luotain (Qu-Bit Nautilus -henkinen), Spektriviive, Rakeviive, Kasetti,
   Bbd, Digiviive, Sointuviive ja Parviviive. Lisäksi testit (`tests/delays_test.cpp`) ja näytteet `dl*`.
@@ -555,6 +584,24 @@ Kuivat lähteet: `dl00_kuiva_rummut.mp3`, `dl01_kuiva_soinnut.mp3` ja `dl02_kuiv
 | `dl71_sointu_jaatyva.mp3` | Dm7-sointu jäädytettynä 3,5–11 s |
 | `dl80_parvi_pomppiva_pallo.mp3` | Parviviive: 10 iskua, kiihtyvä kaari |
 | `dl81_parvi_surina.mp3` | 24 iskua, Aalto-tekstuuri, parvi ja leveys |
+
+### Radioefektit
+
+Testisignaali: hidas kahden huojuvan sahan drone ja kerran sekunnissa "telemetria"-piippaus, 8 s.
+DEMUXin bitit vaihtuvat kolmella eri tahdilla, `drift` on hidas sini.
+
+| Tiedosto | Mitä |
+|---|---|
+| `rx00_dry.mp3` | Kuiva testisignaali (vertailu) |
+| `rx01_eme.mp3` | EME, Mix 0,6, Time 0,5 (2,4 s), Fade 0,6 |
+| `rx02_whistler.mp3` | WHISTLER, Mix 0,8, Disp 0,8, Tone 0,6 |
+| `rx03_ssb.mp3` | SSB, siirto n. +23 Hz (Shift 0,62), Wobble 0,6 |
+| `rx04_agc.mp3` | AGC, Speed 0,7, Noise 0,6 |
+| `rx05_link.mp3` | LINK, Signal 0,3, Events 0,8 |
+| `rx06_sferics.mp3` | SFERICS, Rate 0,5, Tone 0,4 |
+| `rx07_jammer.mp3` | JAMMER, Mix 0,6, Sweep 0,4, Height 0,5 |
+| `rx08_dfs.mp3` | DFS, Clock 0,45, Taps 0,4 |
+| `rx09_demux.mp3` | DEMUX, Freq 0,5, Feedback 0,6, bitit vaihtuvat |
 
 ## Rakentaminen
 
