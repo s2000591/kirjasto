@@ -86,7 +86,15 @@ int main()
             char bb[120]; std::snprintf (bb, sizeof bb, "%s: resolved + copyRomFrom = oletus (suurin ero)", RomCymbal::typeName (ty));
             check (d < 1e-6, bb, d);
         }
-        // peilikuvat: suljetun hatin ROM-taajuus 30,31 kHz -> 13 kHz:n sisältö peilautuu 17,31 kHz:iin
+        { // TUNE: kaksinkertainen nopeus = puolet ROMin kestosta; nupin taulukko kalibrointipisteessä 0
+            RomCymbal c; c.prepare (fs); c.build (RomCymbal::defaults (RomCymbal::tCrash));
+            auto lastAt = [&] (double sp) { c.setSpeed (sp); c.setDecay (5.0); c.trigger (1.0f); int last = 0;
+                for (int i = 0; i < (int) (2.0 * fs); ++i) if (std::abs (c.tick()) > 1e-4f) last = i; return last / fs; };
+            const double t1 = lastAt (1.0), t2 = lastAt (2.0);
+            check (std::abs (t2 / t1 - 0.5) < 0.03 && RomCymbal::tuneKnobSemis (RomCymbal::tCrash, 4) == 0.0
+                   && RomCymbal::tuneKnobSemis (RomCymbal::tRide, 6) == 0.0, "TUNE: nopeus 2 -> kesto (suhde)", t2 / t1);
+        }
+        // peilikuvat: hattien ROM-taajuus 31,57 kHz -> 12–14 kHz:n sisältö peilautuu 17,57–19,57 kHz:iin
         RomCymbal c; c.prepare (fs);
         auto sh = RomCymbal::defaults (RomCymbal::tOpen); c.build (sh); c.setDecay (2.0); c.trigger (1.0f);
         std::vector<float> y; for (int i = 0; i < 8192; ++i) y.push_back (c.tick());
@@ -95,8 +103,8 @@ int main()
                 for (int i = 0; i < 8192; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * 3.14159265 * i / 8191); re += y[(size_t) i] * w * std::cos (2 * 3.14159265 * f * i / fs); im += y[(size_t) i] * w * std::sin (2 * 3.14159265 * f * i / fs); }
                 e += re * re + im * im; }
             return 10 * std::log10 (e + 1e-30); };
-        const double inband = bandDb (12000, 14000), image = bandDb (16310, 18310), above = bandDb (19000, 21000);
-        check (image > inband - 12 && image < inband, "avoin hatti: peilikuvat 16–18 kHz (dB alle 12–14 kHz:n)", inband - image);
+        const double inband = bandDb (12000, 14000), image = bandDb (17570, 19570), above = bandDb (20500, 22500);
+        check (image > inband - 12 && image < inband, "avoin hatti: peilikuvat 17,6–19,6 kHz (dB alle 12–14 kHz:n)", inband - image);
         check (above < image, "peilikuvat heikkenevät ylöspäin (sinc)", image - above);
     }
     std::printf (fails ? "%d VIRHETTÄ\n" : "KAIKKI OK\n", fails);

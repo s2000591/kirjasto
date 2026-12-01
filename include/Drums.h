@@ -312,15 +312,27 @@ public:
         Shape s; s.type = type;
         return s;
     }
-    // 909:ää vastaava VCA (mitattu): suljettu 0,125 s eksp., avoin 2 s eksp. (ROM katkaisee 245 ms:ssa),
-    // crash ja ride lineaarisesti nollaan 0,9 s:ssa
+    // 909:ää vastaava VCA (mitattu Rob Royn 909-sarjasta, decay-nuppi 5): suljettu 0,3 s eksp. (nuppi 0..10:
+    // 0,08 / 0,16 / 0,25 / 0,35 / 0,4 / 0,4 s nupeissa 0, 2, 4, 6, 8, 10), avoin 2,25 s eksp. (0,8 / 1,3 / 2 / 2,5 / 6 / 10 s;
+    // ROM loppuu 519 ms:ssa), crash ja ride lineaarisesti nollaan (verho kulkee ROMin tahdissa: TUNE skaalaa myös sitä)
     static double defaultDecay (int type, bool& linear)
     {
-        static const double d[tTypeCount] = { 0.125, 2.0, 0.9, 0.9 };
+        static const double d[tTypeCount] = { 0.3, 2.25, 0.95, 2.0 };
         linear = type >= tCrash;
         return d[std::clamp (type, 0, tTypeCount - 1)];
     }
-
+    // 909:n TUNE-nuppi (crash, ride) puolisävelinä kalibroidusta ROM-taajuudesta: nuppi 0..10.
+    // Mitattu peilitaajuudesta ja pituudesta (crash kalibroitu nupissa 4, ride nupissa 6).
+    static double tuneKnobSemis (int type, double knob)
+    {
+        static const double cr[6] = { -3.42, -2.26, 0.0, 3.54, 6.36, 8.84 };
+        static const double rd[6] = { -6.36, -5.21, -2.6, 0.0, 3.39, 6.73 };
+        if (type < tCrash) return 0.0;
+        const double* t = type == tCrash ? cr : rd;
+        const double k = std::clamp (knob, 0.0, 10.0) / 2.0;
+        const int i = std::min (4, (int) k);
+        return t[i] + (k - i) * (t[i + 1] - t[i]);
+    }
     void prepare (double sampleRate)
     {
         fs = sampleRate;
@@ -507,7 +519,7 @@ public:
             const double v = x[(size_t) i] / pk;
             rom[(size_t) i] = (float) (std::clamp (std::floor (v * q + 0.5), -q - 0.5, q - 0.5) / q);
         }
-        step = rate / (8.0 * fs);
+        step = rate * speed / (8.0 * fs);
     }
     // VCA:n decay ja ylipäästö (Hz). Eksponentiaalinen: aika -60 dB:iin. Lineaarinen: taso laskee suoraan nollaan
     // annetussa ajassa (909:n crash: hidas alku ja kiihtyvä loppu desibeleinä).
@@ -518,6 +530,8 @@ public:
         linStep = 1.0 / (vcaSec * fs);
     }
     void setHighpass (double hz) { hpHz = hz; hp.a = 1.0 - std::exp (-2.0 * kPi * std::clamp (hz, 10.0, 8000.0) / fs); }
+    // soittonopeus (1 = ROM-taajuus): 909:n TUNE. Ei rakenna ROMia uudelleen.
+    void setSpeed (double ratio) { speed = std::clamp (ratio, 0.25, 4.0); step = rate * speed / (8.0 * fs); }
     void trigger (float velocity = 1.0f) { playing = ! rom.empty(); pos = 0; vca = velocity; vel = velocity; setDecay (vcaSec, lin); }
     void choke() { lin = false; vr = std::min (vr, std::exp (-6.9078 / (0.01 * fs))); }
     bool active() const { return playing || std::abs (last) > 1e-6; }
@@ -544,7 +558,7 @@ public:
         playing = false;
         rom.assign (o.rom.begin(), o.rom.end());
         shape = o.shape; rate = o.rate;
-        step = rate / (8.0 * fs);
+        step = rate * speed / (8.0 * fs);
     }
 
     float tick()
@@ -584,16 +598,16 @@ private:
     static const Prof& prof (int t)
     {
         static const Prof P[tTypeCount] = {
-            { { -11, -16, -8, -25, -12, -18, -9, -21, -11, -8, -7, -1, -2, 0, -2, -7, -7, -18 }, 30310, 0.12, 0.35, 1.0, 0, 350, 0, 0.5, 0.35, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 0.8, 0.08 },
-            { { -11, -12, -11, -20, -9, -20, -6, -8, -11, -14, 0, -6, -4, -5, -6, -8, -7, -13 }, 30310, 0.245, 0.75, 1.0, 0, 250, 0, 0.5, 0.2, 0.015, 0.3, 0.008, 0.15, 0.1, 2.5, 2.5, 0.05 },
-            { { -22, -15, -17, -19, -22, -25, -27, -9, -10, -10, 0, -6, -6, -6, -5, -13, -18, -51 }, 35370, 1.0, 6.0, 1.0, 0, 150, 0.45, 0.5, 0.55, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
-            { { -23, -22, -25, -22, -29, -21, -17, -31, -23, -26, 0, -16, -12, -8, -9, -17, -19, -42 }, 37370, 0.86, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.0, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
+            { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 350, 0, 0.5, 0.03, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 1, 0.08 },
+            { { -5, -5, -3, -22, -3, -27, 0, -16, -11, -18, -2, -10, -9, -10, -11, -16, -16, -22 }, 31570, 0.519, 1, 1.0, 0, 250, 0, 0.5, 0.03, 0.015, 0.3, 0.008, 0.15, 0.1, 2.5, 4, 0.05 },
+            { { -22, -3, -26, -18, -18, -22, -38, -12, -14, -25, 0, -9, -9, -13, -6, -19, -21, -27 }, 33660, 0.9735, 10, 1.0, 0, 150, 0.45, 0.5, 0.03, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
+            { { -26, -18, -24, -28, -27, -31, -13, -35, -23, -32, 0, -18, -17, -10, -10, -15, -17, -19 }, 38640, 0.848, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.03, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
         return P[std::clamp (t, 0, tTypeCount - 1)];
     }
     static double interp (const double* db, double f)
     {
         if (f <= kFc[0]) return db[0] - 12.0 * std::log2 (kFc[0] / std::max (20.0, f));
-        if (f >= kFc[17]) return db[17] - 12.0 * std::log2 (f / kFc[17]);
+        if (f >= kFc[17]) return db[17];   // yläpää tasainen: crashin ja riden kaista ulottuu 17–19 kHz:iin
         int i = 0; while (i < 16 && f > kFc[i + 1]) ++i;
         const double u = std::log2 (f / kFc[i]) / std::log2 (kFc[i + 1] / kFc[i]);
         return db[i] + u * (db[i + 1] - db[i]);
@@ -602,7 +616,7 @@ private:
 
     Shape shape;
     std::vector<float> rom;
-    double fs = 48000, rate = 30310, step = 0.08, pos = 0, vca = 0, vr = 0.999, vcaSec = 0.12, hpHz = 300, linStep = 0, vel = 1;
+    double fs = 48000, rate = 31570, speed = 1.0, step = 0.08, pos = 0, vca = 0, vr = 0.999, vcaSec = 0.12, hpHz = 300, linStep = 0, vel = 1;
     bool playing = false, lin = false;
     float last = 0;
     double fir[kTaps] {};

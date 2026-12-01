@@ -210,15 +210,25 @@ kalibroitu oikeista 909-näytteistä, ja sävyä on säädetty kuuntelupalauttee
    - **Heilahdus**: kaistat aaltoilevat 3–8 Hz:n tahdissa.
    - Pehmeä **nousu**. Oikean avoimen hatin ensimmäiset ~2,5 ms ovat runkoa hiljaisempia.
 2. **6-bittinen kvantisointi** täyteen skaalaan normitettuna, joten kohina hiljenee äänen mukana.
-3. **Nollannen kertaluvun pito ilman rekonstruktiosuodinta.** Mitattu: hattien yläpään peilikuvat peilautuvat
-   15,15 kHz:n ympäri, eli ROM-taajuus on ~30,3 kHz. Crash on ~35,4 kHz ja ride ~37,4 kHz. Peilikuvien taso vastaa
-   pelkkää sinc-vaimennusta, eli 909:ssä ei ole suodinta niiden edessä.
-4. **ROM loppuu kesken**: avoin hatti ~245 ms, crash ~1 s.
-5. Vasta sitten **VCA**: suljettu 0,125 s ja avoin 2 s (eksponentiaalinen), crash ja ride lineaarisesti nollaan 0,9 s:ssa.
+3. **Nollannen kertaluvun pito ilman rekonstruktiosuodinta.** Mitattu: hattien peilikuvat peilautuvat 15,79 kHz:n
+   ympäri, eli ROM-taajuus on 31,57 kHz. Crash on 33,66 kHz TUNE-nupissa 4 ja ride 38,64 kHz nupissa 6.
+   Peilikuvien taso vastaa pelkkää sinc-vaimennusta, eli 909:ssä ei ole suodinta niiden edessä.
+4. **ROM loppuu**: avoin hatti 16 K näytettä = 519 ms, suljettu 8 K = 260 ms, crash ja ride 32 K
+   (0,97 s ja 0,85 s kalibrointipisteissä).
+5. Vasta sitten **VCA**. Hatit eksponentiaalisesti (decay-nupin mukaan, ks. `defaultDecay`), crash ja ride
+   lineaarisesti nollaan. Crashin ja riden verho skaalautuu TUNE-nupin mukana täsmälleen kuten ROM, eli se kulkee
+   samassa tahdissa.
+6. **TUNE** (`setSpeed`, `tuneKnobSemis`): crash ja ride soitetaan nopeammin tai hitaammin, kuten 909:ssä. Nupin
+   asento 0–10 → puolisävelet mitattu jokaisesta asennosta (crash −3,4 … +8,8, ride −6,4 … +6,7).
 
 Toisto on 8× ylinäytteistetty ja desimoitu 192-tappisella FIR:llä, joten peilikuvat ovat oikeassa paikassa
-eivätkä laskostu. Mitattu ero oikeisiin (kolmasosaoktaavispektri / 10–50 ms:n verho, rms): suljettu 4,2 / 3,6 dB,
-avoin 4,3 / 1,2 dB (hieman kirkkaampi kuin oikea: kuuntelussa aidoin), crash 5,5 / 8,3 dB, ride 5,8 / 0,8 dB.
+eivätkä laskostu.
+
+**Kalibrointi (1.12.2026, toinen kierros):** Rob Royn 909-sarja (1995, kuiva, 44,1 kHz, koko kaista 22 kHz:iin asti;
+decay-nupin sarjat hateille, TUNE-sarjat crashille ja ridelle). Ensimmäisen kierroksen näytteet olivat 16 kHz:n
+yläpuolelta 8–16 dB liian tummia, minkä takia heleys jäi vajaaksi. Mitattu ero (kolmasosaoktaavispektri 0,4–21 kHz /
+4–30 ms:n verho, rms): suljettu 1,7 / 2,2 dB, avoin 2,9 / 1,3 dB, crash 2,5 / 0,7 dB, ride 3,0 / 1,4 dB. TUNE-nupin
+muilla asennoilla crash 1,9–2,5 / 1,1–1,6 dB ja ride 2,5–3,8 / 2,0–2,2 dB, eli malli yleistyy.
 
 ```cpp
 kdrum::RomCymbal hh;
@@ -228,6 +238,7 @@ s.tilt = 0.0; s.metal = -1; s.fmShare = -1;  // -1 = tyypin oletus
 hh.build (s);                    // raskas (~10–100 ms): vain kun muoto muuttuu, mieluiten taustasäikeessä
 bool lin; hh.setDecay (kdrum::RomCymbal::defaultDecay (s.type, lin), lin);
 hh.setHighpass (300);
+hh.setSpeed (std::exp2 (kdrum::RomCymbal::tuneKnobSemis (s.type, 5.0) / 12.0));  // TUNE (crash, ride)
 hh.trigger (velocity);           // suljettu hatti: avoin.choke()
 float y = hh.tick();
 ```
@@ -254,7 +265,9 @@ Kuuntelun perusteella kaikki nämä suunnat ovat käyttökelpoisia, ja ne saa s�
 - puhtaat osasävelet (`metal` 1)
 - vakaat ja kirkkaat (`fmShare` 0,1)
 - helisevä (`modes` 100)
-- kirkas (`tilt` +2,5, avoimen hatin oletus)
+- kirkas (`tilt` +2,5)
+
+Huom. toisen kalibrointikierroksen jälkeen oletukset ovat jo kirkkaammat, joten `tilt` 0 vastaa nyt oikeaa 909:ää.
 
 ## Kaiut (`Reverbs.h`, nimiavaruus `kfx`)
 
@@ -572,6 +585,12 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 1.12.2026 (myöhäisilta)
+
+- `RomCymbal` kalibroitu uudelleen täysikaistaista 909-sarjaa vasten: oikeat ROM-taajuudet ja -pituudet, uudet
+  profiilit, decay-nupin vaste hateille, `setSpeed()` ja `tuneKnobSemis()` (909:n TUNE crashille ja ridelle),
+  `resolved()`, `reserveRom()` ja `copyRomFrom()` reaaliaikakäyttöön. Profiili on 15 kHz:n yläpuolella tasainen.
 
 ## Muutokset 1.12.2026 (ilta)
 
