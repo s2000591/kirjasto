@@ -718,5 +718,4 @@ g++ -std=c++17 -O2 -Iinclude demos/render_perus.cpp -o render_perus && ./render_
 
 ## Ideoita myöhemmäksi
 
-- Lo-fi-säätimet Katkarapuun, Villapaitaan ja Kumiankkaan
-- Säädin, josta kuulee digitaalisen aliasoinnin
+Kaikki ideat (kirjaston palikat ja uudet syntikat) ovat tiedostossa [IDEAT.md](IDEAT.md).
