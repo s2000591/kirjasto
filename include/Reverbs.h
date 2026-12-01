@@ -20,6 +20,9 @@
 //   Parvikaiku   Soundtoys SpaceBlender -henkinen: tekstuuriverho (0,1–60 s) muotoilee
 //                velvet-kohinaimpulssin. Kaiku seuraa tekstuurin rytmiä ja loppuu, kun tekstuuri loppuu
 //
+// Perusalgoritmit (tiedoston lopussa): Sali (FDN-halli), Levy (Dattorro), Huone (kuvalähdemalli),
+// Jousi (dispersiojouset) ja MustaAukko (valtava moduloitu tila, ääretön decay, jäädytys).
+//
 // Yhteinen käyttö: prepare(fs[, siemen]), setterit (kutsu blokin välein, eivät joka näyte),
 // process(l, r) käsittelee yhden stereonäytteen paikallaan. Kaikissa on mix (0 = kuiva, 1 = märkä)
 // paitsi Toisaallassa, jossa on erilliset dry/wet-tasot kuten MYONissa.
@@ -1669,6 +1672,613 @@ private:
             for (auto& t : T) t.g = (float) (t.g * s);
         }
     }
+};
+
+// ===========================================================================
+// Perusalgoritmit (1.12.2026): siistit "työjuhta"-kaiut oudompien rinnalle.
+//   Sali        8-linjainen FDN-halli: tulodiffuusio, varhaiset heijastukset ja kaksikaistainen vaimennus
+//               (basson oma decay-kerroin), hidas modulaatio, jäädytys
+//   Levy        Dattorron levykaiku (1997) täydellä tarkkuudella: moduloidut tankin allpassit ja
+//               seitsemän lähtöhanaa kanavaa kohti. Koko venyttää tankkia
+//   Huone       kuvalähdemallin varhaiset heijastukset (laatikkohuone, kolme kertalukua, korvat erillään)
+//               ja lyhyt FDN-häntä. Etäisyys siirtää lähdettä, absorptio tummentaa jokaista kimmahdusta
+//   Jousi       1–3 jousta kanavaa kohti: dispersio-allpassit silmukassa (chirp), drip (kuuma tulo) ja
+//               heilunta (kova isku venyttää jousta hetkeksi)
+//   MustaAukko  valtava moduloitu tila: pitkä diffuusio, painovoima (decay 1 s – ääretön), turpoaminen
+//               (hitaasti nouseva alku), takaisinkytkentä märästä takaisin sisään ja jäädytys
+// Yhteistä: prepare(fs[, siemen]), setterit blokin välein, process(l, r) paikallaan, mix 0..1.
+// ===========================================================================
+
+namespace rv
+{
+// Hadamard 8 paikallaan (perhoset), ei skaalausta
+inline void hadamard8 (double* h)
+{
+    for (int len = 1; len < 8; len <<= 1)
+        for (int i = 0; i < 8; i += len << 1)
+            for (int j = i; j < i + len; ++j) { const double a = h[j], b = h[j + len]; h[j] = a + b; h[j + len] = a - b; }
+}
+} // namespace rv
+
+// ===========================================================================
+// Sali: FDN-halli
+//   set(koko 0..1, decay s 0,2–30, sävy 0..1, diffuusio 0..1, modulaatio 0..1, basso ×0,5–2, heijastukset 0..1, mix)
+//     sävy = vaimennussuodin 1,5–16 kHz, basso = matalien (alle ~250 Hz) decay suhteessa muihin
+//   setFreeze(bool): tulo pois, häviöt pois (häntä soi ikuisesti)
+// ===========================================================================
+class Sali
+{
+public:
+    static constexpr int N = 8;
+    void prepare (double sampleRate, uint32_t seed = 1)
+    {
+        fs = sampleRate;
+        rv::Rng r (seed + 101);
+        const int maxLen = (int) (0.1013 * 1.9 * fs) + 128;
+        for (int i = 0; i < N; ++i) { line[i].allocate (maxLen); ph[i] = r.uni(); rate[i] = 0.75 + 0.5 * r.uni(); }
+        for (int c = 0; c < 2; ++c)
+        {
+            for (auto& a : diff[c]) a.allocate ((int) (0.02 * fs));
+            er[c].allocate ((int) (0.12 * fs));
+        }
+        guard.prepare (fs);
+        dirty = true;
+        coeffs();
+        for (int i = 0; i < N; ++i) cur[i] = tgt[i];
+        reset();
+    }
+    void reset()
+    {
+        for (auto& l : line) l.clear();
+        for (int i = 0; i < N; ++i) { xo[i].z = 0; dmp[i].z = 0; }
+        for (int c = 0; c < 2; ++c) { for (auto& a : diff[c]) a.clear(); er[c].clear(); }
+    }
+    void set (double size, double decaySec, double tone, double diffusion, double mod, double bassMul, double early, double mix_)
+    {
+        sz = std::clamp (size, 0.0, 1.0); t60 = std::clamp (decaySec, 0.1, 60.0); tn = std::clamp (tone, 0.0, 1.0);
+        df = std::clamp (diffusion, 0.0, 1.0); md = std::clamp (mod, 0.0, 1.0); bass = std::clamp (bassMul, 0.25, 4.0);
+        erLvl = std::clamp (early, 0.0, 1.0); mix = std::clamp (mix_, 0.0, 1.0);
+        dirty = true;
+    }
+    void setFreeze (bool f) { if (f != frozen) { frozen = f; dirty = true; } }
+
+    void process (float& l, float& r)
+    {
+        if (dirty || --ctl <= 0) { coeffs(); ctl = 64; dirty = false; }
+        const float inG = frozen ? 0.0f : 1.0f;
+        float in[2] = { l * inG, r * inG };
+        float erOut[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            // varhaiset heijastukset ennen diffuusiota (selkeät)
+            er[c].push (in[c]);
+            double e = 0;
+            for (int k = 0; k < 8; ++k) e += erG[k] * er[c].getf (erD[c][k]);
+            erOut[c] = (float) e;
+            float x = in[c];
+            for (auto& a : diff[c]) x = a.tick (x);
+            in[c] = x;
+        }
+        double x[N];
+        for (int i = 0; i < N; ++i)
+        {
+            cur[i] += 0.0005 * (tgt[i] - cur[i]);
+            ph[i] += modRate * rate[i] / fs; if (ph[i] >= 1.0) ph[i] -= 1.0;
+            const double v = line[i].getf (cur[i] + modDepth * (1.0 + std::sin (2.0 * rv::kPi * ph[i])));
+            const double lo = xo[i].tick (v);
+            double y = gLo[i] * lo + gHi[i] * (v - lo);
+            y = dmp[i].tick (y);
+            x[i] = y;
+        }
+        const double oL = 0.5 * (x[0] - x[2] + x[4] - x[6]);
+        const double oR = 0.5 * (x[1] - x[3] + x[5] - x[7]);
+        double h[N];
+        for (int i = 0; i < N; ++i) h[i] = x[i];
+        rv::hadamard8 (h);
+        static const double sgn[N] = { 1, -1, 1, 1, -1, 1, -1, -1 };
+        constexpr double k = 0.35355339059327373;
+        for (int i = 0; i < N; ++i)
+        {
+            const double inj = ((i & 1) ? in[1] : in[0]) * sgn[i] * 0.5 + ((i & 1) ? erOut[1] : erOut[0]) * 0.25;
+            line[i].push ((float) (inj + k * h[i]));
+        }
+        float wl = (float) (oL + erLvl * erOut[0]);
+        float wr = (float) (oR + erLvl * erOut[1]);
+        guard.process (wl, wr);
+        l = (float) ((1.0 - mix) * l + mix * wl);
+        r = (float) ((1.0 - mix) * r + mix * wr);
+    }
+
+private:
+    void coeffs()
+    {
+        static const double base[N] = { 43.1, 51.7, 59.3, 67.9, 73.3, 83.9, 91.7, 101.3 };
+        const double scale = 0.3 + 1.6 * sz;
+        for (int i = 0; i < N; ++i) tgt[i] = base[i] * 0.001 * fs * scale;
+        const double dampHz = 1500.0 * std::pow (16000.0 / 1500.0, tn);
+        for (int i = 0; i < N; ++i)
+        {
+            xo[i].set (250.0, fs);
+            dmp[i].set (frozen ? 0.45 * fs : dampHz, fs);
+            const double len = cur[i] > 1.0 ? cur[i] : tgt[i];
+            gHi[i] = frozen ? 1.0 : rv::t60Gain (len, t60, fs);
+            gLo[i] = frozen ? 1.0 : std::min (0.9999, rv::t60Gain (len, t60 * bass, fs));
+        }
+        modDepth = md * 14.0 * fs / 48000.0;
+        modRate = 0.15 + 0.9 * md;
+        // tulodiffuusio: lyhyet allpassit, koko vaikuttaa vähän
+        static const double dms[2][4] = { { 4.1, 3.3, 11.3, 8.9 }, { 4.7, 3.1, 10.7, 9.7 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 4; ++j)
+            {
+                diff[c][j].setLen ((int) (dms[c][j] * 0.001 * fs * (0.6 + 0.6 * sz)));
+                diff[c][j].g = (float) ((j < 2 ? 0.75 : 0.625) * df);
+            }
+        // varhaiset heijastukset: kahdeksan hanaa, ajat skaalautuvat koon mukana
+        static const double ems[2][8] = { { 7.1, 11.9, 17.3, 23.9, 31.1, 38.7, 47.3, 56.9 },
+                                          { 8.3, 13.1, 16.1, 25.7, 29.9, 41.3, 45.1, 59.3 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 8; ++j) erD[c][j] = ems[c][j] * 0.001 * fs * (0.35 + 1.4 * sz);
+        for (int j = 0; j < 8; ++j) erG[j] = 0.55 * std::pow (0.8, j) * ((j & 1) ? -1.0 : 1.0);
+    }
+
+    double fs = 48000, sz = 0.5, t60 = 2.5, tn = 0.6, df = 0.7, md = 0.3, bass = 1.2, erLvl = 0.3, mix = 0.3;
+    double modDepth = 0, modRate = 0.3;
+    bool frozen = false, dirty = true;
+    int ctl = 0;
+    rv::Delay line[N];
+    double cur[N] {}, tgt[N] {}, gLo[N] {}, gHi[N] {}, ph[N] {}, rate[N] {};
+    Lp1 xo[N], dmp[N];
+    rv::Allpass diff[2][4];
+    rv::Delay er[2];
+    double erD[2][8] {}, erG[8] {};
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Levy: Dattorron levykaiku
+//   set(koko 0..1, decay 0..1, vaimennus 0..1, kaista 0..1, diffuusio 0..1, modulaatio 0..1, mix)
+//     decay 0..1 -> tankin kerroin 0,2–0,985. vaimennus = tankin alipäästö (0 = kirkas),
+//     kaista = tulon alipäästö (1 = täysi kaista). Koko 0,5 = alkuperäiset viiveet
+//   setFreeze(bool): tulo pois, kerroin 1, vaimennus pois
+// ===========================================================================
+class Levy
+{
+public:
+    void prepare (double sampleRate, uint32_t = 1)
+    {
+        fs = sampleRate;
+        const double k = fs / 29761.0;
+        const double kMax = k * 1.6;
+        auto al = [&] (rv::Allpass& a, double n, double km) { a.allocate ((int) (n * km) + 64); };
+        al (inAp[0], 142, k); al (inAp[1], 107, k); al (inAp[2], 379, k); al (inAp[3], 277, k);
+        al (apA1, 672 + 40, kMax); al (apB1, 908 + 40, kMax); al (apA2, 1800, kMax); al (apB2, 2656, kMax);
+        dA1.allocate ((int) (4453 * kMax) + 64); dA2.allocate ((int) (3720 * kMax) + 64);
+        dB1.allocate ((int) (4217 * kMax) + 64); dB2.allocate ((int) (3163 * kMax) + 64);
+        guard.prepare (fs);
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        for (auto& a : inAp) a.clear();
+        apA1.clear(); apB1.clear(); apA2.clear(); apB2.clear();
+        dA1.clear(); dA2.clear(); dB1.clear(); dB2.clear();
+        bwZ = lpA = lpB = 0; lastA = lastB = 0; ph = 0;
+    }
+    void set (double size, double decay, double damping, double bandwidth, double diffusion, double mod, double mix_)
+    {
+        sz = std::clamp (size, 0.0, 1.0); dec = std::clamp (decay, 0.0, 1.0); dmp = std::clamp (damping, 0.0, 1.0);
+        bw = std::clamp (bandwidth, 0.0, 1.0); df = std::clamp (diffusion, 0.0, 1.0); md = std::clamp (mod, 0.0, 1.0);
+        mix = std::clamp (mix_, 0.0, 1.0);
+        dirty = true;
+    }
+    void setFreeze (bool f) { if (f != frozen) { frozen = f; dirty = true; } }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        const double x0 = frozen ? 0.0 : 0.5 * ((double) l + (double) r);
+        bwZ += bwA * (x0 - bwZ);
+        float x = (float) bwZ;
+        for (auto& a : inAp) x = a.tick (x);
+        ph += modHz / fs; if (ph >= 1.0) ph -= 1.0;
+        const double m = exc * std::sin (2.0 * rv::kPi * ph);
+        // vasen puolisko
+        float a = (float) (x + decayK * lastB);
+        a = apA1.tickf (a, lA1 + m);
+        const float vA1 = dA1.get (nA1); dA1.push (a);
+        lpA += (1.0 - dampK) * (vA1 - lpA);
+        float b = (float) (lpA * decayK);
+        b = apA2.tick (b);
+        const float vA2 = dA2.get (nA2); dA2.push (b);
+        lastA = vA2;
+        // oikea puolisko
+        float c = (float) (x + decayK * lastA);
+        c = apB1.tickf (c, lB1 - m);
+        const float vB1 = dB1.get (nB1); dB1.push (c);
+        lpB += (1.0 - dampK) * (vB1 - lpB);
+        float d = (float) (lpB * decayK);
+        d = apB2.tick (d);
+        const float vB2 = dB2.get (nB2); dB2.push (d);
+        lastB = vB2;
+        // lähtöhanat (Dattorro 1997, taulukko 2)
+        auto T = [&] (double n) { return std::max (1, (int) (n * kt)); };
+        double yl = dB1.get (T (266)) + dB1.get (T (2974)) - apB2.d.get (T (1913)) + dB2.get (T (1996))
+                  - dA1.get (T (1990)) - apA2.d.get (T (187)) - dA2.get (T (1066));
+        double yr = dA1.get (T (353)) + dA1.get (T (3627)) - apA2.d.get (T (1228)) + dA2.get (T (2673))
+                  - dB1.get (T (2111)) - apB2.d.get (T (335)) - dB2.get (T (121));
+        float wl = (float) (0.6 * yl), wr = (float) (0.6 * yr);
+        guard.process (wl, wr);
+        l = (float) ((1.0 - mix) * l + mix * wl);
+        r = (float) ((1.0 - mix) * r + mix * wr);
+    }
+
+private:
+    void coeffs()
+    {
+        dirty = false;
+        const double k = fs / 29761.0;
+        const double s = 0.55 + 0.9 * sz;              // 0,55–1,45 × alkuperäinen
+        kt = k * s;
+        inAp[0].setLen ((int) (142 * k)); inAp[1].setLen ((int) (107 * k));
+        inAp[2].setLen ((int) (379 * k)); inAp[3].setLen ((int) (277 * k));
+        inAp[0].g = inAp[1].g = (float) (0.75 * df); inAp[2].g = inAp[3].g = (float) (0.625 * df);
+        lA1 = 672 * kt; lB1 = 908 * kt;
+        apA2.setLen ((int) (1800 * kt)); apB2.setLen ((int) (2656 * kt));
+        nA1 = (int) (4453 * kt); nA2 = (int) (3720 * kt); nB1 = (int) (4217 * kt); nB2 = (int) (3163 * kt);
+        decayK = frozen ? 1.0 : 0.2 + 0.785 * std::pow (dec, 0.6);
+        const double dd2 = std::clamp (decayK + 0.15, 0.25, 0.5);
+        apA1.g = apB1.g = (float) (-0.7 * (0.4 + 0.6 * df));
+        apA2.g = apB2.g = (float) dd2;
+        dampK = frozen ? 0.0 : 0.95 * dmp;
+        bwA = 0.05 + 0.95 * bw;
+        exc = md * 16.0 * k;
+        modHz = 0.5 + 1.5 * md;
+    }
+
+    double fs = 48000, sz = 0.5, dec = 0.6, dmp = 0.3, bw = 0.8, df = 0.8, md = 0.3, mix = 0.3;
+    double kt = 1, decayK = 0.5, dampK = 0.1, bwA = 0.9, exc = 0, modHz = 1, ph = 0;
+    double lA1 = 672, lB1 = 908, bwZ = 0, lpA = 0, lpB = 0, lastA = 0, lastB = 0;
+    int nA1 = 4453, nA2 = 3720, nB1 = 4217, nB2 = 3163;
+    bool frozen = false, dirty = true;
+    rv::Allpass inAp[4], apA1, apB1, apA2, apB2;
+    rv::Delay dA1, dA2, dB1, dB2;
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Huone: kuvalähdemallin varhaiset heijastukset + lyhyt häntä
+//   set(koko 0..1, decay s 0,1–3, absorptio 0..1, heijastukset/häntä 0..1, etäisyys 0..1, leveys 0..1, mix)
+//     koko: laatikko 2,8 × 2,1 × 2,2 m … 14 × 10,6 × 5 m. Absorptio: 0 = kovat seinät (kirkas, pitkä),
+//     1 = pehmeät (tumma). Heijastukset/häntä: 0 = pelkät heijastukset, 1 = pelkkä häntä.
+//     Etäisyys: lähde lähellä kuulijaa (0) tai huoneen toisessa päässä (1). Leveys: korvien väli
+// ===========================================================================
+class Huone
+{
+public:
+    static constexpr int kMaxTaps = 64;
+    void prepare (double sampleRate, uint32_t seed = 1)
+    {
+        fs = sampleRate;
+        for (auto& d : erBuf) d.allocate ((int) (0.25 * fs));
+        fdn.prepare (fs, 0.12, seed + 3);
+        fdn.setGlide (0.05);
+        for (int c = 0; c < 2; ++c) for (auto& a : diff[c]) a.allocate ((int) (0.02 * fs));
+        guard.prepare (fs);
+        dirty = true;
+        coeffs();
+        fdn.jumpToTargets();
+        reset();
+    }
+    void reset()
+    {
+        for (auto& d : erBuf) d.clear();
+        fdn.clear();
+        for (int c = 0; c < 2; ++c) { for (auto& o : ordLp[c]) o.z = 0; for (auto& a : diff[c]) a.clear(); }
+    }
+    void set (double size, double decaySec, double absorption, double balance, double distance, double width, double mix_)
+    {
+        sz = std::clamp (size, 0.0, 1.0); t60 = std::clamp (decaySec, 0.05, 5.0); ab = std::clamp (absorption, 0.0, 1.0);
+        bal = std::clamp (balance, 0.0, 1.0); dist = std::clamp (distance, 0.0, 1.0); wd = std::clamp (width, 0.0, 1.0);
+        mix = std::clamp (mix_, 0.0, 1.0);
+        dirty = true;
+    }
+    int tapCount() const { return nTaps; }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        float in[2] = { l, r };
+        double ordSum[2][3] = {};
+        for (int c = 0; c < 2; ++c)
+        {
+            // lähde on mono (kuten yksi kaiutin huoneessa), stereokuva tulee korvista
+            erBuf[c].push (0.5f * (in[0] + in[1]) * 0.7f + in[c] * 0.3f);
+            for (int t = 0; t < nTaps; ++t) ordSum[c][taps[c][t].ord] += taps[c][t].g * erBuf[c].getf (taps[c][t].d);
+        }
+        float e[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            double s = 0;
+            for (int o = 0; o < 3; ++o) s += ordLp[c][o].tick (ordSum[c][o]);
+            e[c] = (float) s;
+        }
+        // häntä: syötetään heijastuksilla (tiheys kasvaa luonnollisesti) ja diffusoidulla tulolla
+        float tin[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            float x = 0.6f * e[c] + 0.4f * in[c];
+            for (auto& a : diff[c]) x = a.tick (x);
+            tin[c] = x;
+        }
+        float tl, tr;
+        fdn.process (tin[0], tin[1], tl, tr);
+        const float ge = (float) (1.6 * std::sqrt (1.0 - bal)), gt = (float) (1.2 * std::sqrt (bal));
+        float wl = ge * e[0] + gt * tl, wr = ge * e[1] + gt * tr;
+        guard.process (wl, wr);
+        l = (float) ((1.0 - mix) * l + mix * wl);
+        r = (float) ((1.0 - mix) * r + mix * wr);
+    }
+
+private:
+    struct Tap { double d = 0, g = 0; int ord = 0; };
+    void coeffs()
+    {
+        dirty = false;
+        const double sc = 0.4 + 1.6 * sz;
+        const double L[3] = { 7.0 * sc, 5.3 * sc, std::min (5.0, 3.1 * (0.7 + 0.5 * sc)) };
+        // lähde ja kuulija suhteellisina paikkoina; etäisyys siirtää lähdettä kauemmas
+        const double src[3] = { L[0] * (0.5 - 0.12 - 0.3 * dist), L[1] * (0.55 + 0.1 * dist), L[2] * 0.45 };
+        const double lis[3] = { L[0] * 0.62, L[1] * 0.42, L[2] * 0.4 };
+        const double ear = 0.03 + 0.17 * wd;  // puolet korvien välistä (m), leveys liioittelee
+        const double refl = 0.92 - 0.45 * ab; // seinän heijastuskerroin
+        const double c0 = 343.0;
+        for (int c = 0; c < 2; ++c)
+        {
+            const double lx = lis[0] + (c ? ear : -ear);
+            auto dist3 = [&] (const double* p) { const double dx = p[0] - lx, dy = p[1] - lis[1], dz = p[2] - lis[2]; return std::sqrt (dx * dx + dy * dy + dz * dz); };
+            const double r0 = std::max (0.3, dist3 (src));
+            int n = 0;
+            for (int nx = -2; nx <= 2; ++nx)
+                for (int ny = -2; ny <= 2; ++ny)
+                    for (int nz = -1; nz <= 1; ++nz)
+                    {
+                        const int ord = std::abs (nx) + std::abs (ny) + std::abs (nz);
+                        if (ord < 1 || ord > 3 || n >= kMaxTaps) continue;
+                        double img[3]; const int nn[3] = { nx, ny, nz };
+                        for (int a = 0; a < 3; ++a) img[a] = nn[a] * L[a] + ((nn[a] & 1) ? (L[a] - src[a]) : src[a]);
+                        const double ri = dist3 (img);
+                        Tap t;
+                        t.d = std::clamp ((ri - r0) / c0 * fs, 2.0, (double) erBuf[c].size() - 8.0);
+                        t.g = std::pow (refl, ord) * r0 / ri * (c == 1 && (ord & 1) ? -1.0 : 1.0);
+                        t.ord = ord - 1;
+                        taps[c][n++] = t;
+                    }
+            nTaps = n;
+            // jokainen kimmahdus tummentaa (absorptio): kertaluku 1, 2, 3
+            for (int o = 0; o < 3; ++o) ordLp[c][o].set (18000.0 * std::pow (0.25 + 0.6 * (1.0 - ab), o + 1), fs);
+        }
+        fdn.setLengthsScale (0.25 + 0.9 * sz);
+        fdn.setDecay (t60, 2500.0 + 12000.0 * (1.0 - ab));
+        fdn.setMod (2.0, 0.4);
+        static const double dms[2][3] = { { 2.3, 3.7, 5.3 }, { 2.9, 3.1, 5.9 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 3; ++j) { diff[c][j].setLen ((int) (dms[c][j] * 0.001 * fs * sc)); diff[c][j].g = 0.6f; }
+    }
+
+    double fs = 48000, sz = 0.4, t60 = 0.6, ab = 0.4, bal = 0.4, dist = 0.3, wd = 0.5, mix = 0.3;
+    bool dirty = true;
+    int nTaps = 0;
+    Tap taps[2][kMaxTaps];
+    rv::Delay erBuf[2];
+    Lp1 ordLp[2][3];
+    rv::Fdn8 fdn;
+    rv::Allpass diff[2][3];
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Jousi: jousikaiku
+//   set(pituus 0..1, decay s 0,3–8, sävy 0..1, chirp 0..1, drip 0..1, heilunta 0..1, jousia 1–3, mix)
+//     pituus = silmukan aika (~25–60 ms), chirp = dispersio (venytetyt allpassit; 0 = lähes kampa, 1 = vahva "piu"),
+//     drip = tulon esikorostus ja yliohjaus (surffikitaran tippa), heilunta = kova isku venyttää jousta
+// ===========================================================================
+class Jousi
+{
+public:
+    static constexpr int kStages = 14;
+    void prepare (double sampleRate, uint32_t seed = 1)
+    {
+        fs = sampleRate;
+        rv::Rng r (seed + 77);
+        for (int c = 0; c < 2; ++c)
+            for (int s = 0; s < 3; ++s) { auto& sp = spr[c][s]; sp.d.allocate ((int) (0.09 * fs)); sp.ph = r.uni(); sp.jit = 0.97 + 0.06 * r.uni(); }
+        guard.prepare (fs);
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        for (auto& ch : spr) for (auto& sp : ch) { sp.d.clear(); for (auto& a : sp.ap) a.fill (0); sp.w = 0; sp.lp.z = 0; sp.dc.lp.z = 0; sp.y = 0; }
+        for (auto& h : pre) h.lp.z = 0;
+        env = 0;
+    }
+    void set (double length, double decaySec, double tone, double chirp, double drip, double shake, int springs, double mix_)
+    {
+        len = std::clamp (length, 0.0, 1.0); t60 = std::clamp (decaySec, 0.2, 12.0); tn = std::clamp (tone, 0.0, 1.0);
+        ch = std::clamp (chirp, 0.0, 1.0); dr = std::clamp (drip, 0.0, 1.0); sh = std::clamp (shake, 0.0, 1.0);
+        ns = std::clamp (springs, 1, 3); mix = std::clamp (mix_, 0.0, 1.0);
+        dirty = true;
+    }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        float in[2] = { l, r }, out[2];
+        const double pk = std::max (std::abs ((double) l), std::abs ((double) r));
+        env = std::max (pk, env * envRel);
+        const double stretch = 1.0 + sh * 0.25 * std::min (1.0, env * 2.0);
+        for (int c = 0; c < 2; ++c)
+        {
+            // muunnin: esikorostus ja yliohjaus (drip)
+            double x = in[c] + dr * 3.0 * pre[c].tick (in[c]);
+            x = std::tanh ((1.0 + 4.0 * dr) * x) / (1.0 + 2.0 * dr);
+            double sum = 0;
+            for (int s = 0; s < ns; ++s)
+            {
+                auto& sp = spr[c][s];
+                sp.ph += 0.37 * sp.jit / fs; if (sp.ph >= 1.0) sp.ph -= 1.0;
+                const double d = loopLen * springMul[s] * sp.jit * stretch * (1.0 + 0.002 * std::sin (2.0 * rv::kPi * sp.ph));
+                double y = sp.d.getf (d);
+                // dispersio: venytetyt allpassit (z^-1 -> z^-K): korkeat taajuudet kulkevat nopeammin -> chirp
+                for (int st = 0; st < kStages; ++st)
+                {
+                    double* z = sp.ap[st].data();
+                    const double zk = z[(sp.w + kMaxK - apK) & (kMaxK - 1)];
+                    const double o = -apA * y + zk;
+                    z[sp.w] = y + apA * o;
+                    y = o;
+                }
+                sp.w = (sp.w + 1) & (kMaxK - 1);
+                y = sp.lp.tick (y);
+                y = sp.dc.tick (y);
+                sp.y = y;
+                sp.d.push ((float) (x * 0.6 + gLoop[s] * std::tanh (y)));
+                sum += y * ((s & 1) ? -1.0 : 1.0);
+            }
+            out[c] = (float) (sum * outG);
+        }
+        float wl = out[0], wr = out[1];
+        guard.process (wl, wr);
+        l = (float) ((1.0 - mix) * l + mix * wl);
+        r = (float) ((1.0 - mix) * r + mix * wr);
+    }
+
+private:
+    static constexpr int kMaxK = 16;
+    struct Spring { rv::Delay d; std::array<std::array<double, kMaxK>, kStages> ap {}; int w = 0; Lp1 lp; Hp1 dc; double ph = 0, jit = 1, y = 0; };
+    void coeffs()
+    {
+        dirty = false;
+        loopLen = (0.025 + 0.035 * len) * fs;
+        apA = 0.45 + 0.25 * ch;
+        apK = 1 + (int) std::lround (9.0 * ch);
+        const double lpHz = 2000.0 * std::pow (4.0, tn);
+        for (int s = 0; s < 3; ++s)
+        {
+            springMul[s] = s == 0 ? 1.0 : (s == 1 ? 1.173 : 0.861);
+            // allpass-ketjun ryhmäviive matalilla taajuuksilla: (1 + a) / (1 − a) per aste
+            const double total = loopLen * springMul[s] + kStages * apK * (1.0 + apA) / (1.0 - apA);
+            gLoop[s] = rv::t60Gain (total, t60, fs);
+            for (int c = 0; c < 2; ++c) { spr[c][s].lp.set (lpHz, fs); spr[c][s].dc.set (60.0, fs); }
+        }
+        for (auto& h : pre) h.set (1500.0, fs);
+        envRel = std::exp (-1.0 / (0.15 * fs));
+        outG = 0.9 / std::sqrt ((double) ns);
+    }
+
+    double fs = 48000, len = 0.5, t60 = 2.5, tn = 0.5, ch = 0.6, dr = 0.2, sh = 0.3, mix = 0.3;
+    int ns = 3;
+    int apK = 4;
+    double loopLen = 1800, apA = 0.6, gLoop[3] {}, springMul[3] { 1, 1.173, 0.861 }, env = 0, envRel = 0.999, outG = 0.5;
+    bool dirty = true;
+    Spring spr[2][3];
+    Hp1 pre[2];
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// MustaAukko: valtava moduloitu tila
+//   set(koko 0..1, painovoima 0..1, modulaatio 0..1, nopeus Hz 0,05–4, sävy 0..1, turpoaminen 0..1,
+//       takaisinkytkentä 0..1, mix)
+//     painovoima: decay 1 s … 100 s, yläpäässä (≥ 0,97) ääretön. Turpoaminen: tulo kulkee pitkien
+//     diffuusoreiden läpi, jolloin kaiku nousee hitaasti. Takaisinkytkentä syöttää märän takaisin sisään
+//   setFreeze(bool)
+// ===========================================================================
+class MustaAukko
+{
+public:
+    void prepare (double sampleRate, uint32_t seed = 1)
+    {
+        fs = sampleRate;
+        fdn.prepare (fs, 0.08 * 7.0, seed + 5);
+        fdn.setGlide (0.8);
+        for (int c = 0; c < 2; ++c)
+        {
+            for (auto& a : diff[c]) a.allocate ((int) (0.09 * fs));
+            for (auto& a : bloomAp[c]) a.allocate ((int) (0.2 * fs));
+            fbHp[c].set (80.0, fs);
+        }
+        guard.prepare (fs);
+        dirty = true;
+        coeffs();
+        fdn.jumpToTargets();
+        reset();
+    }
+    void reset()
+    {
+        fdn.clear();
+        for (int c = 0; c < 2; ++c) { for (auto& a : diff[c]) a.clear(); for (auto& a : bloomAp[c]) a.clear(); fb[c] = 0; fbHp[c].lp.z = 0; }
+    }
+    void set (double size, double gravity, double mod, double rateHz, double tone, double bloom, double feedback, double mix_)
+    {
+        sz = std::clamp (size, 0.0, 1.0); gr = std::clamp (gravity, 0.0, 1.0); md = std::clamp (mod, 0.0, 1.0);
+        rate = std::clamp (rateHz, 0.01, 8.0); tn = std::clamp (tone, 0.0, 1.0); bl = std::clamp (bloom, 0.0, 1.0);
+        fbAmt = std::clamp (feedback, 0.0, 1.0); mix = std::clamp (mix_, 0.0, 1.0);
+        dirty = true;
+    }
+    void setFreeze (bool f) { if (f != frozen) { frozen = f; dirty = true; } }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        const float ing = frozen ? 0.0f : 1.0f;
+        float in[2] = { l * ing, r * ing };
+        for (int c = 0; c < 2; ++c)
+        {
+            float x = in[c] + (float) fb[c];
+            float bx = x;
+            for (auto& a : bloomAp[c]) bx = a.tick (bx);
+            x = (float) ((1.0 - bl) * x + bl * 1.3 * bx);
+            for (auto& a : diff[c]) x = a.tick (x);
+            in[c] = x;
+        }
+        float wl, wr;
+        fdn.process (in[0], in[1], wl, wr);
+        wl *= 1.4f; wr *= 1.4f;
+        for (int c = 0; c < 2; ++c) fb[c] = frozen ? 0.0 : fbAmt * 0.45 * std::tanh (fbHp[c].tick (c ? wr : wl));
+        guard.process (wl, wr);
+        l = (float) ((1.0 - mix) * l + mix * wl);
+        r = (float) ((1.0 - mix) * r + mix * wr);
+    }
+
+private:
+    void coeffs()
+    {
+        dirty = false;
+        const double scale = 1.0 + 6.0 * sz * sz;     // linjat 29–74 ms … 205–520 ms
+        fdn.setLengthsScale (scale);
+        const bool inf = frozen || gr >= 0.97;
+        const double t60 = inf ? 1e5 : std::pow (100.0, gr / 0.97);
+        fdn.setDecay (t60, frozen ? 0.45 * fs : 1500.0 * std::pow (10.0, tn));
+        fdn.setSaturate (inf || fbAmt > 0.5);
+        fdn.setMod (md * md * 60.0 * fs / 48000.0, rate);
+        static const double dms[2][6] = { { 8.3, 12.9, 19.7, 27.1, 41.3, 61.7 }, { 9.1, 13.7, 18.1, 29.3, 43.9, 58.3 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 6; ++j) { diff[c][j].setLen ((int) (dms[c][j] * 0.001 * fs * (0.4 + 0.6 * sz))); diff[c][j].g = 0.62f; }
+        static const double bms[2][3] = { { 97.0, 139.0, 181.0 }, { 103.0, 131.0, 173.0 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 3; ++j) { bloomAp[c][j].setLen ((int) (bms[c][j] * 0.001 * fs)); bloomAp[c][j].g = (float) (0.5 + 0.25 * bl); }
+    }
+
+    double fs = 48000, sz = 0.7, gr = 0.6, md = 0.4, rate = 0.3, tn = 0.5, bl = 0.3, fbAmt = 0.0, mix = 0.4;
+    bool frozen = false, dirty = true;
+    double fb[2] {};
+    rv::Fdn8 fdn;
+    rv::Allpass diff[2][6], bloomAp[2][3];
+    Hp1 fbHp[2];
+    rv::WetGuard guard;
 };
 
 } // namespace kfx

@@ -190,7 +190,7 @@ Alun perin Pum-rumpusyntikasta. Ei JUCEa.
 
 ## Kaiut (`Reverbs.h`, nimiavaruus `kfx`)
 
-Seitsemän "outoa" kaikua. Ne on tehty MusicRadarin jutun [*We tested 7 of the weirdest reverb plugins*](https://www.musicradar.com/music-tech/we-werent-going-to-make-just-another-reverb-that-would-be-boring-we-tested-7-of-the-weirdest-reverb-plugins)
+Seitsemän "outoa" kaikua ja viisi perusalgoritmia (alla). Oudot on tehty MusicRadarin jutun [*We tested 7 of the weirdest reverb plugins*](https://www.musicradar.com/music-tech/we-werent-going-to-make-just-another-reverb-that-would-be-boring-we-tested-7-of-the-weirdest-reverb-plugins)
 ja Artists in DSP:n MYONin julkisten kuvausten pohjalta. **Ne ovat omia algoritmeja, eivät kopioita.**
 Alkuperäisten koodia tai sisäistä toteutusta ei ole nähty, joten ääni on samaa henkeä, ei sama. Ei JUCEa.
 
@@ -203,6 +203,26 @@ Alkuperäisten koodia tai sisäistä toteutusta ei ole nähty, joten ääni on s
 | `kfx::Viritetty` | Eventide **Temperance** | Kaiku, jonka sävy määräytyy valituista sävelistä: moodit kaikissa oktaaveissa (30 Hz – 12 kHz). **Temper** +1 soittaa moodit kaiun päällä, −1 loveaa ne pois (mitattu A:lle +16 dB / −30 dB). **Nuotin leveys** 1–200 senttiä. Sävelet maskina tai MIDI:nä (`noteOn`/`noteOff`) |
 | `kfx::Valo` | Lese **Hikari** | 90-luvun digitaalinen levykaiku (Dattorron hahmo, vintage = liukulukumantissa 15 → 9 bittiä ja kaistanrajaus) ja satunnaisuus. **Kartta** (x, y) määrää satunnaisgeneraattorien luonteen, ja sama paikka antaa aina saman luonteen. **Autopilotti** kuljettaa paikkaa. Neljä **anomaliaa**: Jää (jäätyy), Pudotus (oktaavi alas tankissa), Kipinä (näytteistys ja bitit alas), Kuilu (tankki venyy). Läheisyys on luettavissa käyttöliittymää varten (`anomalyProximity`). **Illuusio** syöttää käännettyjä graineja kaikuun ja kuristaa sen yläpäässä kokonaan |
 | `kfx::Parvikaiku` | Soundtoys **SpaceBlender** | Tekstuuri (0,1–60 s) muotoilee velvet-kohinaimpulssin, jonka läpi tulo konvoloituu. Kaiku seuraa tekstuurin rytmiä ja loppuu tarkasti tekstuurin lopussa. Tekstuurit: Hajoava, Portti, Pulssi, Turpoaminen, Käänteinen, Sirpaleet, Aalto ja Oma (piirretty taulukko). Myöhemmät iskut tummuvat, ja pitkillä tekstuureilla parvi harvenee kuuluviksi iskuiksi |
+
+### Perusalgoritmit (1.12.2026)
+
+Siistit "työjuhta"-kaiut oudompien rinnalle. Omia toteutuksia tunnetuista menetelmistä.
+
+| Luokka | Mitä | Säätimet |
+|---|---|---|
+| `kfx::Sali` | 8-linjainen FDN-halli: tulodiffuusio, kahdeksan varhaista heijastusta ja **kaksikaistainen vaimennus** (bassolle oma decay-kerroin, raja ~250 Hz), hidas modulaatio. Mitattu: decay 2 s → 31,6 dB/s | `set(koko, decay s, sävy, diffuusio, modulaatio, basso ×, heijastukset, mix)`, `setFreeze` |
+| `kfx::Levy` | Dattorron levykaiku (1997) koko rakenteella: neljä tulodiffuusoria, moduloidut tankin allpassit ja seitsemän lähtöhanaa kanavaa kohti. Kanavien korrelaatio ~0 | `set(koko, decay, vaimennus, kaista, diffuusio, modulaatio, mix)`, `setFreeze` |
+| `kfx::Huone` | Laatikkohuoneen **kuvalähdemalli**: heijastukset kolmanteen kertalukuun asti (46 kpl), korvat erillään (aidot aikaerot), jokainen kimmahdus tummentaa. Perään lyhyt FDN-häntä | `set(koko, decay s, absorptio, heijastukset/häntä, etäisyys, leveys, mix)` |
+| `kfx::Jousi` | 1–3 jousta kanavaa kohti. Silmukassa **venytetyt allpassit** (z⁻¹ → z⁻ᴷ), jolloin isku venyy "piu"-chirpiksi. Drip = kuuma muunnin, heilunta = kova isku venyttää jousta | `set(pituus, decay s, sävy, chirp, drip, heilunta, jousia, mix)` |
+| `kfx::MustaAukko` | Valtava moduloitu tila: kuusi pitkää diffuusoria, linjat jopa 0,5 s, **painovoima** 1 s – ääretön, **turpoaminen** (kaiku nousee hitaasti) ja **takaisinkytkentä** märästä takaisin sisään | `set(koko, painovoima, modulaatio, nopeus Hz, sävy, turpoaminen, takaisinkytkentä, mix)`, `setFreeze` |
+
+```cpp
+kfx::Sali hall;  hall.prepare (sampleRate);  hall.set (0.6, 2.5, 0.6, 0.75, 0.3, 1.2, 0.35, 0.3);
+kfx::Levy plate; plate.prepare (sampleRate); plate.set (0.5, 0.6, 0.3, 0.85, 0.8, 0.35, 0.3);
+kfx::Huone room; room.prepare (sampleRate);  room.set (0.35, 0.6, 0.4, 0.4, 0.3, 0.6, 0.3);
+kfx::Jousi spr;  spr.prepare (sampleRate);   spr.set (0.5, 2.5, 0.5, 0.6, 0.25, 0.3, 3, 0.3);
+kfx::MustaAukko bh; bh.prepare (sampleRate); bh.set (0.75, 0.65, 0.4, 0.3, 0.5, 0.3, 0.0, 0.4); bh.setFreeze (false);
+```
 
 Kaikki kaiut ovat stereo sisään ja ulos: `process(l, r)` käsittelee yhden näytteen paikallaan. Märällä on pehmeä katto
 (huippu ≤ 0,9), joten feedback-tilat eivät räjähdä. Setterit lasketaan blokin välein.
@@ -256,7 +276,7 @@ lukeminen hyppii isossa puskurissa).
 
 ## Delayt (`Delays.h`, nimiavaruus `kfx`)
 
-Kahdeksan delayta. **Luotain** on Qu-Bit Nautiluksen manuaalin pohjalta tehty oma toteutus, ei emulaatio.
+Kaksitoista delayta. **Luotain** on Qu-Bit Nautiluksen manuaalin pohjalta tehty oma toteutus, ei emulaatio.
 Muut jatkavat kaikujen ideoita (spektrinen jäädytys, moodit, parvi) ja lo-fi-suuntaa (nauha, BBD,
 aliasoiva digitaalinen). Vaatii `Reverbs.h`:n (yhteiset palikat). Ei JUCEa.
 
@@ -296,6 +316,31 @@ kfx::Parviviive swarm;  swarm.prepare(sampleRate); swarm.set(1.0, 12, 0.3, 0.5);
 
 Mitattu suoritinkuorma (`tests/delays_test.cpp`, raskaat asetukset, 48 kHz): 0,4–2,3 % kukin.
 Muisti: Luotain 2 × aika × 8 linjaa (10 s → ~30 Mt), muut muutamia megatavuja.
+
+### Lisäykset 1.12.2026
+
+| Luokka | Esikuva / idea | Mitä tekee |
+|---|---|---|
+| `kfx::Perusviive` | perusdelay | Stereo, **ping-pong** tai ristiin. Feedbackissa HP/LP (12 dB/okt, kertautuvat) ja **lämpö** (pehmeä saturaatio, piensignaalivahvistus 1). Modulaatio, oikean kanavan aikasuhde, **aikaliuku** (sävel taipuu kuin nauhalla) tai liuku 0 = hyppy ristiinhäivyttäen. Jäädytys |
+| `kfx::Diffuusioviive` | diffuusiodelay | Feedback kulkee neljän moduloidun allpassin läpi, joten jokainen toisto sumenee lisää (mitattu: 4. toiston huippukerroin 82 → 7,5). Diffuusion yläpäässä jo tulo sumennetaan. Ping-pong, sävy, jäädytys |
+| `kfx::Aikakone` | OAM **Time Machine** / **Tap-O-Matic** | 8 hanaa + kuiva "hana 0": jokaisella taso ja **balanssi**. **Spread** kasaa hanat nykyhetkeen tai pisimmän ajan päähän. Feedback kaikista hanoista tai vain hanasta 8, ~100 % = **sound on sound**, yli = vahvistinmainen kaaos ja **blur**. HP/LP yhteisellä resonanssilla **feedbackissa** (1. kierros puhdas) tai **tulossa**. Ajan muutos siirtää hanoja ristiinhäivyttäen (~200 ms), ei taivuta säveltä |
+| `kfx::Ilmakeha` | Noise Engineering **Electus Versio** | "Ei aivan kaiku, ei aivan delay": 16 linjaa. **Dense** 0 = selkeät kaiut (kaksi tasoa), 1 = linjat hajaantuvat ja diffusoituvat kaiuksi. **Regen**: puoliväliin kesyt hännät, sen yli 100 % (ikuinen), yli 3/4 uusi tulo **duckaa** hännän. **Sävy** = DJ-suodin silmukassa. LFO satunnainen/sini (Index −/+). Tilat **LIM** (rajoitin), **DST** (epäsymmetrinen leikkuri), **SHM** (oktaavi ylös silmukkaan). Rakenne **L** (rinnakkaiset kammat), **C** (Householder, kaikumainen), **R** (ketju kanavalta toiselle). Tahdistukseen `sizeRatio(i)`: 2/1 … 1/2 |
+
+Esikuvista on käytetty vain julkisia kuvauksia (manuaalit, tuotesivut). Tap-O-Maticin lähdekoodi on CC BY-NC-SA, eikä
+sitä ole kopioitu. Electuksen L/C/R-asentojen tarkkaa toimintaa ei ole julkisesti kuvattu, joten ne ovat oma tulkinta.
+
+```cpp
+kfx::Perusviive d;  d.prepare (sampleRate, 4.0);  d.set (0.375, 1.5, 0.4, 0.35); d.setMode (1); d.setFilters (80, 9000); d.setWarmth (0.2);
+kfx::Diffuusioviive dd; dd.prepare (sampleRate); dd.set (0.4, 0.55, 0.6, 0.35); dd.setDiffuser (0.4, 0.3); dd.setTone (0.7);
+kfx::Aikakone tm;   tm.prepare (sampleRate, 8.0); tm.setTime (1.0); tm.setSpread (0.0); tm.setFeedback (0.35);
+for (int i = 0; i < 8; ++i) tm.setTap (i, level[i], balance[i]);
+tm.setFilters (20, 20000, 0.0, 0); tm.setDry (1.0, 0.0);   // Aikakone sisältää kuivan omalla tasollaan
+kfx::Ilmakeha ev;   ev.prepare (sampleRate, 4.0); ev.setSize (beat / kfx::Ilmakeha::sizeRatio (4)); ev.setDense (0.5);
+ev.setRegen (0.42); ev.setTone (0.0); ev.setLfo (0.4, 0.15); ev.setMode (0); ev.setStructure (1); ev.setMix (0.4);
+```
+
+Mitattu suoritinkuorma (`tests/perus_test.cpp`, 48 kHz, yksi ydin): Sali 1,5 %, Levy 0,4 %, Huone 3–4,5 %, Jousi 2,4 %,
+Musta aukko 1,2 %, Perusviive 0,6 %, Diffuusioviive 1,0 %, Aikakone 0,7 %, Ilmakehä 2,4 %.
 
 ## Radioefektit (`RadioFx.h`, nimiavaruus `kfx`)
 
@@ -378,6 +423,13 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 1.12.2026
+
+- **Kaiut** (`Reverbs.h`): perusalgoritmit Sali, Levy (Dattorro), Huone (kuvalähdemalli), Jousi ja MustaAukko.
+- **Delayt** (`Delays.h`): Perusviive, Diffuusioviive, Aikakone (Time Machine / Tap-O-Matic -henkinen) ja Ilmakeha
+  (Electus Versio -henkinen). Testit `tests/perus_test.cpp`, näytteet `samples/pk*.mp3` (`demos/render_perus.cpp`).
+- Nämä ja kaikki aiemmat kaiut ja delayt ovat käytössä [effects](https://github.com/s2000591/effects)-repon Kaiku- ja Viive-plugineissa.
 
 ## Muutokset 30.11.2026
 
@@ -610,6 +662,35 @@ DEMUXin bitit vaihtuvat kolmella eri tahdilla, `drift` on hidas sini.
 | `rx08_dfs.mp3` | DFS, Clock 0,45, Taps 0,4 |
 | `rx09_demux.mp3` | DEMUX, Freq 0,5, Feedback 0,6, bitit vaihtuvat |
 
+### Perusalgoritmit (`demos/render_perus.cpp`)
+
+Kuivat vertailut: kaiuille `rv00`/`rv01`, delayille `dl00`–`dl02` (sama rumpukuvio, soinnut ja melodia).
+
+| Tiedosto | Mitä |
+|---|---|
+| `pk01_sali_soinnut.mp3` | Sali, decay 2,5 s |
+| `pk02_sali_iso_pitka.mp3` | Sali, koko 1, decay 12 s, basso ×1,6 |
+| `pk03_levy_rummut.mp3` | Levy rummuilla |
+| `pk04_levy_soinnut.mp3` | Levy, pitkä decay |
+| `pk05_huone_pieni_rummut.mp3` | Pieni huone |
+| `pk06_huone_iso_kova_rummut.mp3` | Iso huone, kovat seinät, lähde kaukana |
+| `pk07_jousi_rummut.mp3` | Kolme jousta, drip ja heilunta |
+| `pk08_jousi_tippa_melodia.mp3` | Chirp 1, kova drip (surffitippa) |
+| `pk09_musta_aukko_soinnut.mp3` | Painovoima 0,85, turpoaminen |
+| `pk10_musta_aukko_ikuinen_takaisinkytkenta.mp3` | Ääretön painovoima ja takaisinkytkentä: paisuu |
+| `pk20_perus_pingpong_melodia.mp3` | Perusviive, ping-pong 1/8., lämpö |
+| `pk21_perus_dub_soinnut.mp3` | Dub: kaistanrajattu feedback, aika vaihtuu kesken (sävel taipuu) |
+| `pk22_diffuusio_melodia.mp3` | Diffuusioviive: toistot sumenevat kaiuksi |
+| `pk23_diffuusio_pilvi_rummut.mp3` | Diffuusio 1, ping-pong: jo ensimmäinen toisto on pilvi |
+| `pk24_aikakone_hanat_rummut.mp3` | Aikakone: hanat 1, 3, 5, 7 ja 8 vuorotellen vasemmalle ja oikealle |
+| `pk25_aikakone_spread_liuku.mp3` | Spread liukuu −1 → +1 |
+| `pk26_aikakone_kaaos_blur.mp3` | Feedback 1,1 hanasta 8, suodin feedbackissa: kaaos ja blur |
+| `pk27_ilmakeha_kaiut_melodia.mp3` | Ilmakehä, Dense 0, rakenne L: selkeät kaiut |
+| `pk28_ilmakeha_dense_liuku.mp3` | Dense 0 → 1 kymmenessä sekunnissa: kaiuista kaiuksi |
+| `pk29_ilmakeha_dst_kasvaa.mp3` | DST, Regen 0,7, tumma sävy |
+| `pk30_ilmakeha_shm_soinnut.mp3` | SHM, ikuinen shimmer-häntä |
+| `pk31_ilmakeha_duckaus_rummut.mp3` | Regen 0,95: rummut duckaavat hännän, rakenne R |
+
 ## Rakentaminen
 
 ```sh
@@ -626,11 +707,13 @@ g++ -std=c++17 -O2 -Iinclude tests/radio_test.cpp -o radio_test && ./radio_test
 g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./classics_test
 g++ -std=c++17 -O2 -Iinclude tests/reverbs_test.cpp -o reverbs_test && ./reverbs_test
 g++ -std=c++17 -O2 -Iinclude tests/delays_test.cpp -o delays_test && ./delays_test
+g++ -std=c++17 -O2 -Iinclude tests/perus_test.cpp -o perus_test && ./perus_test
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples
 g++ -std=c++17 -O2 -Iinclude demos/render_reverbs.cpp -o render_reverbs && ./render_reverbs samples   # kaiut (stereo)
 g++ -std=c++17 -O2 -Iinclude demos/render_delays.cpp -o render_delays && ./render_delays samples      # delayt (stereo)
+g++ -std=c++17 -O2 -Iinclude demos/render_perus.cpp -o render_perus && ./render_perus samples        # perusalgoritmit
 ```
 
 ## Ideoita myöhemmäksi

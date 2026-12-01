@@ -17,6 +17,10 @@
 //                 1 = paljas laskostuminen ja peilikuvat), kiinteä muisti, μ-law, bittivirheet, glitch-hypyt
 //   Sointuviive   feedback kulkee valittujen sävelten moodien läpi: jokainen toisto kiteytyy sointua kohti
 //   Parviviive    2–32 iskua, joiden voimakkuus seuraa tekstuuria ja ajoitus kaarta. Iskut voivat surista parvena
+//   Perusviive    siisti stereo-/ping-pong-delay (suotimet, lämpö, modulaatio, aikaliuku)
+//   Diffuusioviive toistot sumenevat allpass-ketjussa joka kierroksella kaiuksi
+//   Aikakone      OAM Time Machine / Tap-O-Matic -henkinen 8 hanan delay
+//   Ilmakeha      NE Electus Versio -henkinen kellotettu ilmakehägeneraattori (16 linjaa, Dense, Regen, LIM/DST/SHM, L/C/R)
 //
 // Yhteistä: prepare(fs, ...), setterit blokin välein, process(l, r) yksi stereonäyte paikallaan, mix 0..1.
 // Märällä on pehmeä katto (≤ 0,9). Ajat sekunteina; tempoon: kfx::beatsToSeconds(bpm, iskuja).
@@ -1148,6 +1152,581 @@ private:
         for (auto& z : lp) z.set (1500.0 * std::pow (12.0, tone), fs);
         for (auto& z : lpF) z.set (1500.0 * std::pow (12.0, tone), fs);
     }
+};
+
+// ===========================================================================
+// Lisäykset 1.12.2026:
+//   Perusviive      siisti stereo-/ping-pong-delay: suotimet ja lämpö feedbackissa, modulaatio, aikaliuku
+//   Diffuusioviive  toistot kulkevat allpass-ketjun läpi ja sumenevat joka kierroksella kaiuksi
+//   Aikakone        OAM Time Machine / Tap-O-Matic -henkinen 8 hanan delay: hanakohtainen taso ja balanssi,
+//                   Spread, feedback kaikista hanoista tai vain 8:sta, HP/LP feedbackissa tai tulossa, blur
+//   Ilmakehä        Noise Engineering Electus Versio -henkinen "ei aivan kaiku, ei aivan delay": 16 linjaa,
+//                   Dense (kaiut -> kaiku), Regen (yli 3:n duckaus), sävy (DJ-suodin silmukassa), LFO
+//                   (satunnainen / sini), tila LIM / DST / SHM ja rakenne L / C / R
+// ===========================================================================
+
+// ===========================================================================
+// Perusviive
+//   set(aika s, R-suhde 0,25–2, feedback 0..1,1, mix)
+//   setMode(0 Stereo, 1 Ping-pong, 2 Ristiin)  Ping-pong: tulo mono, toistot vuorotellen L/R
+//   setFilters(HP Hz, LP Hz)   feedbackissa (12 dB/okt), kertautuvat joka kierroksella
+//   setMod(syvyys 0..1, nopeus Hz)  lukukohdan modulaatio (enintään ~4 ms), kanavat 90° eri vaiheessa
+//   setWarmth(0..1)   pehmeä saturaatio feedbackissa
+//   setGlide(s)       ajan muutoksen liuku (0 = hyppää ristiinhäivytyksellä, > 0 = sävel taipuu kuin nauhalla)
+//   setFreeze(bool)   tulo pois, feedback 1, suotimet ohi
+// ===========================================================================
+class Perusviive
+{
+public:
+    void prepare (double sampleRate, double maxSeconds = 4.0)
+    {
+        fs = sampleRate;
+        maxT = std::clamp (maxSeconds, 0.1, 20.0);
+        for (auto& b : buf) b.allocate ((int) ((maxT * 2.0 + 0.05) * fs) + 64);
+        guard.prepare (fs);
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        for (auto& b : buf) b.clear();
+        for (int c = 0; c < 2; ++c) { hp[c].reset(); lp[c].reset(); y[c] = 0; cur[c] = tgt[c]; }
+        xf = 1.0;
+    }
+    void set (double seconds, double ratioR, double feedback, double mix_)
+    {
+        time = std::clamp (seconds, 0.001, maxT); ratio = std::clamp (ratioR, 0.25, 2.0);
+        fb = std::clamp (feedback, 0.0, 1.1); mix = std::clamp (mix_, 0.0, 1.0); dirty = true;
+    }
+    void setMode (int m) { mode = std::clamp (m, 0, 2); }
+    void setFilters (double hpHz, double lpHz) { hpF = std::clamp (hpHz, 10.0, 5000.0); lpF = std::clamp (lpHz, 200.0, 22000.0); dirty = true; }
+    void setMod (double depth, double rateHz) { mDepth = std::clamp (depth, 0.0, 1.0); mRate = std::clamp (rateHz, 0.01, 12.0); }
+    void setWarmth (double w) { warm = std::clamp (w, 0.0, 1.0); }
+    void setGlide (double seconds) { glideS = std::max (0.0, seconds); dirty = true; }
+    void setFreeze (bool f) { frozen = f; }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        ph += mRate / fs; if (ph >= 1.0) ph -= 1.0;
+        const double md = mDepth * 0.004 * fs;
+        double out[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            const double m = md * (1.0 + std::sin (2.0 * kPi * (ph + 0.25 * c)));
+            if (glideS > 0) cur[c] += glideA * (tgt[c] - cur[c]);
+            if (glideS > 0 || xf >= 1.0) out[c] = buf[c].getf (cur[c] + m);
+            else out[c] = (1.0 - xf) * buf[c].getf (old[c] + m) + xf * buf[c].getf (cur[c] + m);
+        }
+        if (glideS <= 0)
+        {
+            if (xf < 1.0) xf = std::min (1.0, xf + xfStep);
+            else if (std::abs (tgt[0] - cur[0]) > 0.5 || std::abs (tgt[1] - cur[1]) > 0.5)
+            { old[0] = cur[0]; old[1] = cur[1]; cur[0] = tgt[0]; cur[1] = tgt[1]; xf = 0.0; }
+        }
+        const double g = frozen ? 1.0 : fb;
+        double f[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            double s = out[c];
+            if (! frozen)
+            {
+                double bp, h;
+                hp[c].tick (s, bp, h); s = h;
+                s = lp[c].tick (s, bp, h);
+                if (warm > 0) { const double k = 1.0 + 2.5 * warm; s = std::tanh (k * s) / k; } // piensignaalivahvistus 1
+            }
+            f[c] = g * s;
+        }
+        const float il = frozen ? 0.0f : l, ir = frozen ? 0.0f : r;
+        float wl, wr;
+        switch (mode)
+        {
+            case 1:  wl = (float) (0.5f * (il + ir) + f[1]); wr = (float) f[0]; break;             // ping-pong
+            case 2:  wl = (float) (il + 0.35 * f[0] + 0.65 * f[1]); wr = (float) (ir + 0.35 * f[1] + 0.65 * f[0]); break;
+            default: wl = (float) (il + f[0]); wr = (float) (ir + f[1]); break;
+        }
+        buf[0].push (dl::fbClip (wl)); buf[1].push (dl::fbClip (wr));
+        float ol = (float) out[0], orr = (float) out[1];
+        guard.process (ol, orr);
+        l = (float) ((1.0 - mix) * l + mix * ol);
+        r = (float) ((1.0 - mix) * r + mix * orr);
+    }
+
+private:
+    void coeffs()
+    {
+        dirty = false;
+        tgt[0] = std::max (2.0, time * fs);
+        tgt[1] = std::max (2.0, std::min (time * ratio, maxT * 2.0) * fs);
+        for (int c = 0; c < 2; ++c) { hp[c].set (hpF, 0.707, fs); lp[c].set (lpF, 0.707, fs); }
+        glideA = glideS > 0 ? 1.0 - std::exp (-1.0 / (glideS * fs)) : 1.0;
+        xfStep = 1.0 / (0.03 * fs);
+    }
+
+    double fs = 48000, maxT = 4, time = 0.375, ratio = 1, fb = 0.4, mix = 0.35;
+    double hpF = 80, lpF = 9000, mDepth = 0, mRate = 0.5, warm = 0, glideS = 0.15, glideA = 0.001, xfStep = 0.001;
+    double cur[2] { 18000, 18000 }, tgt[2] { 18000, 18000 }, old[2] {}, y[2] {}, ph = 0, xf = 1;
+    int mode = 0;
+    bool frozen = false, dirty = true;
+    rv::Delay buf[2];
+    Svf hp[2], lp[2];
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Diffuusioviive
+//   set(aika s, feedback 0..1,05, diffuusio 0..1, mix)
+//   setDiffuser(koko 0..1, modulaatio 0..1)  allpassien pituus 3–60 ms ja niiden huojunta
+//   setTone(0..1)       feedbackin alipäästö 1–18 kHz
+//   setPingPong(bool)
+//   setFreeze(bool)
+//   Ensimmäinen toisto on (diffuusio < 0,5) puhdas, ja jokainen kierros sumentaa lisää. Diffuusion
+//   yläpäässä myös tulo sumennetaan, jolloin jo ensimmäinen toisto on pehmeä pilvi.
+// ===========================================================================
+class Diffuusioviive
+{
+public:
+    void prepare (double sampleRate, double maxSeconds = 4.0, uint32_t seed = 1)
+    {
+        fs = sampleRate;
+        maxT = std::clamp (maxSeconds, 0.1, 20.0);
+        rv::Rng rg (seed + 41);
+        for (int c = 0; c < 2; ++c)
+        {
+            buf[c].allocate ((int) ((maxT + 0.05) * fs) + 64);
+            for (int j = 0; j < 4; ++j) { ap[c][j].allocate ((int) (0.08 * fs)); ph[c][j] = rg.uni(); }
+            for (auto& a : inAp[c]) a.allocate ((int) (0.04 * fs));
+            dc[c].set (30.0, fs);
+        }
+        guard.prepare (fs);
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        for (int c = 0; c < 2; ++c) { buf[c].clear(); for (auto& a : ap[c]) a.clear(); for (auto& a : inAp[c]) a.clear(); lp[c].z = 0; dc[c].lp.z = 0; }
+        cur = std::max (2.0, time * fs);
+    }
+    void set (double seconds, double feedback, double diffusion, double mix_)
+    {
+        time = std::clamp (seconds, 0.005, maxT); fb = std::clamp (feedback, 0.0, 1.05);
+        dif = std::clamp (diffusion, 0.0, 1.0); mix = std::clamp (mix_, 0.0, 1.0); dirty = true;
+    }
+    void setDiffuser (double size, double mod) { dSize = std::clamp (size, 0.0, 1.0); dMod = std::clamp (mod, 0.0, 1.0); dirty = true; }
+    void setTone (double t) { tone = std::clamp (t, 0.0, 1.0); dirty = true; }
+    void setPingPong (bool p) { pp = p; }
+    void setFreeze (bool f) { frozen = f; }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        cur += 0.0004 * (tgt - cur);
+        const float in[2] = { frozen ? 0.0f : l, frozen ? 0.0f : r };
+        double y[2], f[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            y[c] = buf[c].getf (cur * (c ? 1.0 + 0.013 * dif : 1.0));
+            double s = y[c];
+            for (int j = 0; j < 4; ++j)
+            {
+                ph[c][j] += (0.11 + 0.07 * j) / fs; if (ph[c][j] >= 1.0) ph[c][j] -= 1.0;
+                s = ap[c][j].tickf ((float) s, apLen[c][j] * (1.0 + 0.04 * dMod * std::sin (2.0 * kPi * ph[c][j])));
+            }
+            if (! frozen) s = dc[c].tick (lp[c].tick (s));
+            f[c] = (frozen ? 1.0 : fb) * s;
+        }
+        float x[2] = { in[0], in[1] };
+        if (preG > 0) for (int c = 0; c < 2; ++c) for (auto& a : inAp[c]) x[c] = a.tick (x[c]);
+        for (int c = 0; c < 2; ++c)
+        {
+            const double back = pp ? f[1 - c] : f[c];
+            const float inj = pp ? (c == 0 ? 0.5f * (x[0] + x[1]) : 0.0f) : x[c];
+            buf[c].push (dl::fbClip (inj + (float) back));
+        }
+        float ol = (float) y[0], orr = (float) y[1];
+        guard.process (ol, orr);
+        l = (float) ((1.0 - mix) * l + mix * ol);
+        r = (float) ((1.0 - mix) * r + mix * orr);
+    }
+
+private:
+    void coeffs()
+    {
+        dirty = false;
+        tgt = std::max (2.0, time * fs);
+        static const double rel[2][4] = { { 1.0, 0.77, 0.59, 0.43 }, { 0.93, 0.71, 0.53, 0.47 } };
+        const double baseMs = 3.0 + 57.0 * dSize * dSize;
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 4; ++j) { apLen[c][j] = std::max (4.0, baseMs * rel[c][j] * 0.001 * fs); ap[c][j].g = (float) (0.72 * dif); }
+        preG = std::max (0.0, dif - 0.5) * 1.3;
+        static const double ims[2][3] = { { 3.1, 7.3, 13.9 }, { 3.7, 6.1, 15.1 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 3; ++j) { inAp[c][j].setLen ((int) (ims[c][j] * 0.001 * fs * (0.5 + dSize))); inAp[c][j].g = (float) preG; }
+        for (auto& z : lp) z.set (1000.0 * std::pow (18.0, tone), fs);
+    }
+
+    double fs = 48000, maxT = 4, time = 0.4, fb = 0.55, dif = 0.5, mix = 0.35, dSize = 0.4, dMod = 0.3, tone = 0.7;
+    double cur = 19200, tgt = 19200, preG = 0, apLen[2][4] {}, ph[2][4] {};
+    bool pp = false, frozen = false, dirty = true;
+    rv::Delay buf[2];
+    rv::Allpass ap[2][4], inAp[2][3];
+    Lp1 lp[2];
+    Hp1 dc[2];
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Aikakone: 8 hanan delay (OAM Time Machine / Tap-O-Matic -henkinen, oma toteutus)
+//   setTime(s)            pisimmän hanan (8) aika, 1 ms – maxSeconds
+//   setSpread(−1..1)      hanojen paikat: 0 = tasavälein (i/8 · aika), − = kasautuvat "nykyhetkeen",
+//                         + = kasautuvat pisimmän ajan päähän
+//   setTap(i 0..7, taso 0..1, balanssi −1..1)   balanssi vaimentaa vastakkaista kanavaa (mono-tulolla = panorointi)
+//   setDry(taso, balanssi)  kuiva "hana 0"
+//   setFeedback(0..1,25)  ~0,9–1,0 = sound on sound (ei häviä eikä kasva), yli 1 = kaoottinen, särövahvistin-
+//                         mainen. Yli 1 myös blur: hanojen siirtymät satunnaistuvat (jitter)
+//   setFeedbackSource(0 kaikki hanat, 1 vain hana 8)
+//   setFilters(HP Hz, LP Hz, reso 0..1, paikka 0 = feedback, 1 = tulo)
+//     feedbackissa ensimmäinen kierros soi suodattamattomana, tulossa kaikki suodattuu
+//   Ajan muutos ei taivuta säveltä: hana siirtyy uuteen kohtaan ristiinhäivyttäen (~200 ms), kuten esikuvassa.
+// ===========================================================================
+class Aikakone
+{
+public:
+    static constexpr int kTaps = 8;
+    void prepare (double sampleRate, double maxSeconds = 8.0, uint32_t seed = 1)
+    {
+        fs = sampleRate; rng.seedWith (seed);
+        maxT = std::clamp (maxSeconds, 0.1, 30.0);
+        for (auto& b : buf) b.allocate ((int) ((maxT + 0.05) * fs) + 64);
+        guard.prepare (fs);
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        if (dirty) coeffs();
+        for (auto& b : buf) b.clear();
+        for (auto& t : tp) { t.a = t.b = t.target; t.x = 1.0; }
+        for (int c = 0; c < 2; ++c) { hp[c].reset(); lp[c].reset(); fbS[c] = 0; }
+    }
+    void setTime (double seconds) { time = std::clamp (seconds, 0.001, maxT); dirty = true; }
+    void setSpread (double s) { spread = std::clamp (s, -1.0, 1.0); dirty = true; }
+    void setTap (int i, double level, double balance)
+    {
+        if (i < 0 || i >= kTaps) return;
+        tp[i].lvl = std::clamp (level, 0.0, 1.0); tp[i].bal = std::clamp (balance, -1.0, 1.0);
+    }
+    void setDry (double level, double balance) { dryL = std::clamp (level, 0.0, 1.0); dryB = std::clamp (balance, -1.0, 1.0); }
+    void setFeedback (double f) { fb = std::clamp (f, 0.0, 1.25); }
+    void setFeedbackSource (int s) { fbSrc = s ? 1 : 0; }
+    void setFilters (double hpHz, double lpHz, double reso, int position)
+    {
+        hpF = std::clamp (hpHz, 10.0, 5000.0); lpF = std::clamp (lpHz, 200.0, 22000.0);
+        res = std::clamp (reso, 0.0, 1.0); fPos = position ? 1 : 0; dirty = true;
+    }
+    void setFreeze (bool f) { frozen = f; }
+    // hanan i (0..7) suhteellinen paikka 0..1 annetulla spreadilla
+    static double tapPosition (int i, double s)
+    {
+        const double x = (i + 1) / (double) kTaps;
+        const double e = std::pow (2.0, -2.2 * std::clamp (s, -1.0, 1.0));
+        return std::pow (x, e);
+    }
+    double tapSeconds (int i) const { return tp[std::clamp (i, 0, kTaps - 1)].target / fs; }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) coeffs();
+        const float inRaw[2] = { frozen ? 0.0f : l, frozen ? 0.0f : r };
+        // hanojen ristiinhäivytys uuteen paikkaan
+        const double blur = std::max (0.0, fb - 1.0) * 4.0;
+        double tapL[kTaps], tapR[kTaps];
+        for (int i = 0; i < kTaps; ++i)
+        {
+            auto& t = tp[i];
+            if (t.x >= 1.0)
+            {
+                double want = t.target;
+                if (blur > 0 && rng.uni() < blur * 0.0005) want *= 1.0 + 0.05 * blur * rng.bi();
+                if (std::abs (want - t.b) > 1.0) { t.a = t.b; t.b = std::clamp (want, 2.0, maxT * fs); t.x = 0.0; t.rate = std::max (0.2, 1.0 + blur * rng.bi() * 0.8); }
+            }
+            double L, R;
+            if (t.x < 1.0)
+            {
+                const double w = 0.5 - 0.5 * std::cos (kPi * t.x);
+                L = (1.0 - w) * buf[0].getf (t.a) + w * buf[0].getf (t.b);
+                R = (1.0 - w) * buf[1].getf (t.a) + w * buf[1].getf (t.b);
+                t.x = std::min (1.0, t.x + t.rate * xfStep);
+            }
+            else { L = buf[0].getf (t.b); R = buf[1].getf (t.b); }
+            tapL[i] = L; tapR[i] = R;
+        }
+        // lähtö: hanat tasoineen ja balansseineen
+        double oL = 0, oR = 0, sumLvl = 0, fL = 0, fR = 0;
+        for (int i = 0; i < kTaps; ++i)
+        {
+            const double gl = tp[i].lvl * std::min (1.0, 1.0 - tp[i].bal), gr = tp[i].lvl * std::min (1.0, 1.0 + tp[i].bal);
+            oL += gl * tapL[i]; oR += gr * tapR[i];
+            fL += tp[i].lvl * tapL[i]; fR += tp[i].lvl * tapR[i];
+            sumLvl += tp[i].lvl;
+        }
+        // feedback-lähde: kaikkien hanojen summa (normitettu tasoilla) tai pelkkä hana 8
+        double sL, sR;
+        if (fbSrc == 1) { sL = tapL[kTaps - 1]; sR = tapR[kTaps - 1]; }
+        else { const double n = 1.0 / std::max (1.0, sumLvl); sL = fL * n; sR = fR * n; }
+        const double g = frozen ? 1.0 : fb;
+        float w[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            double s = c ? sR : sL;
+            double x = inRaw[c];
+            if (fPos == 0 && ! frozen) s = filt (c, s);
+            // ~1: sound on sound (piensignaalivahvistus = g, kovat kohdat puristuvat). Yli ykkösen hiljaiset
+            // kohdat kasvavat, kunnes vahvistinmainen saturaatio pysäyttää ne: kaaos pysyy rajoissa
+            if (g > 0.95) { const double k = 1.0 + 3.0 * (g - 0.95); s = g * std::tanh (k * s) / k; }
+            else s *= g;
+            if (fPos == 1 && ! frozen) { x = filt (c, x + s); s = 0; }
+            w[c] = dl::fbClip ((float) (x + s));
+        }
+        buf[0].push (w[0]); buf[1].push (w[1]);
+        float ol = (float) oL, orr = (float) oR;
+        guard.process (ol, orr);
+        const double dl_ = dryL * std::min (1.0, 1.0 - dryB), dr_ = dryL * std::min (1.0, 1.0 + dryB);
+        l = (float) (dl_ * l + ol);
+        r = (float) (dr_ * r + orr);
+    }
+
+private:
+    struct Tap { double lvl = 0, bal = 0, target = 4800, a = 4800, b = 4800, x = 1, rate = 1; };
+    double filt (int c, double x)
+    {
+        double bp, h;
+        if (hpOn) { hp[c].tick (x, bp, h); x = h; }
+        if (lpOn) x = lp[c].tick (x, bp, h);
+        return x;
+    }
+    void coeffs()
+    {
+        dirty = false;
+        for (int i = 0; i < kTaps; ++i) tp[i].target = std::clamp (tapPosition (i, spread) * time * fs, 2.0, maxT * fs);
+        const double q = 0.707 + 6.0 * res * res;
+        for (int c = 0; c < 2; ++c) { hp[c].set (hpF, q, fs); lp[c].set (lpF, q, fs); }
+        // ääriasennoissa suodin on kokonaan ohi (sound on sound ei tummu)
+        hpOn = hpF > 21.0; lpOn = lpF < 19500.0;
+        xfStep = 1.0 / (0.2 * fs);
+    }
+
+    double fs = 48000, maxT = 8, time = 1.0, spread = 0, fb = 0.3, dryL = 0, dryB = 0;
+    double hpF = 20, lpF = 20000, res = 0, xfStep = 1e-4, fbS[2] {};
+    int fbSrc = 0, fPos = 0;
+    bool frozen = false, dirty = true, hpOn = false, lpOn = false;
+    Tap tp[kTaps];
+    rv::Delay buf[2];
+    Svf hp[2], lp[2];
+    rv::Rng rng;
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Ilmakehä: kellotettu ilmakehägeneraattori (NE Electus Versio -henkinen, oma toteutus)
+//   setSize(s)       perusaika (vapaa: 4 ms kampamaisista purskeista 2 s:n kaikuihin). Tahdistettuna
+//                    aika = isku / suhde, suhteet sizeRatio(0..8): 2/1, 7/4, 3/2, 5/4, 1, 7/8, 3/4, 5/8, 1/2
+//   setDense(0..1)   0 = selkeät kaiut perusajassa, 1 = linjat hajaantuvat ja diffusoituvat kaiuksi
+//   setRegen(0..1)   0 = vähän, ~0,5 = lyhyet kesyt hännät, yli 0,5 = 100 % (ikuinen, kehittyvä),
+//                    yli 0,75 = uusi tulo duckaa hännän (sidechain)
+//   setTone(−1..1)   DJ-suodin silmukassa: − = alipäästö, + = ylipäästö, 0 = ohi
+//   setLfo(nopeus Hz 0,02–12, index −1..1)  index − = satunnainen, + = sini, 0 = ei modulaatiota
+//   setMode(0 LIM, 1 DST, 2 SHM)  LIM = rajoitin pitää hännän puhtaana, DST = leikkuri säröttää ja
+//                    kasvattaa, SHM = oktaavi ylös takaisin silmukkaan
+//   setStructure(0 L, 1 C, 2 R)   L = rinnakkaiset kammat (kaiut), C = kaikki linjat sekoittuvat
+//                    (Householder, kaikumainen), R = ketju: linja syöttää seuraavaa vuorotellen kanavalta toiselle
+//   setFreeze(bool), mix
+// ===========================================================================
+class Ilmakeha
+{
+public:
+    static constexpr int N = 16;
+    static double sizeRatio (int i) { static const double r[9] = { 2.0, 1.75, 1.5, 1.25, 1.0, 0.875, 0.75, 0.625, 0.5 }; return r[std::clamp (i, 0, 8)]; }
+    static const char* sizeRatioName (int i) { static const char* n[9] = { "2/1", "7/4", "3/2", "5/4", "1/1", "7/8", "3/4", "5/8", "1/2" }; return n[std::clamp (i, 0, 8)]; }
+    // vapaan tilan aika Size-nupista 0..1
+    static double freeSeconds (double size01) { return 0.004 * std::pow (500.0, std::clamp (size01, 0.0, 1.0)); }
+
+    void prepare (double sampleRate, double maxSeconds = 4.0, uint32_t seed = 1)
+    {
+        fs = sampleRate; rng.seedWith (seed);
+        maxT = std::clamp (maxSeconds, 0.1, 12.0);
+        for (int i = 0; i < N; ++i) { line[i].allocate ((int) ((maxT + 0.06) * fs) + 64); ph[i] = rng.uni(); }
+        for (int c = 0; c < 2; ++c) { for (auto& a : diff[c]) a.allocate ((int) (0.06 * fs)); shim[c].prepare (fs, 0.08); }
+        guard.prepare (fs);
+        dirty = true;
+        coeffs();
+        for (int i = 0; i < N; ++i) cur[i] = tgt[i];
+        reset();
+    }
+    void reset()
+    {
+        for (int i = 0; i < N; ++i) { line[i].clear(); svf[i].reset(); y[i] = 0; rnd[i] = rndT[i] = 0; }
+        for (int c = 0; c < 2; ++c) { for (auto& a : diff[c]) a.clear(); shim[c].clear(); }
+        env = 0; lim = 1;
+    }
+    void setSize (double seconds) { size = std::clamp (seconds, 0.002, maxT); dirty = true; }
+    void setDense (double d) { dense = std::clamp (d, 0.0, 1.0); dirty = true; }
+    void setRegen (double r) { regen = std::clamp (r, 0.0, 1.0); dirty = true; }
+    void setTone (double t) { tone = std::clamp (t, -1.0, 1.0); dirty = true; }
+    void setLfo (double rateHz, double index) { lfoHz = std::clamp (rateHz, 0.01, 20.0); idx = std::clamp (index, -1.0, 1.0); }
+    void setMode (int m) { mode = std::clamp (m, 0, 2); dirty = true; }
+    void setStructure (int s) { structure = std::clamp (s, 0, 2); }
+    void setFreeze (bool f) { if (f != frozen) { frozen = f; dirty = true; } }
+    void setMix (double m) { mix = std::clamp (m, 0.0, 1.0); }
+
+    void process (float& l, float& r)
+    {
+        if (dirty || --ctl <= 0) { coeffs(); ctl = 64; dirty = false; }
+        const double inG = frozen ? 0.0 : 1.0;
+        float in[2] = { (float) (l * inG), (float) (r * inG) };
+        // sidechain-duckaus: tulon verho
+        const double pk = std::max (std::abs ((double) l), std::abs ((double) r));
+        env = pk > env ? env + 0.3 * (pk - env) : env * envRel;
+        // diffuusio tulossa (Dense)
+        for (int c = 0; c < 2; ++c) { float x = in[c]; for (auto& a : diff[c]) x = a.tick (x); in[c] = (float) ((1.0 - 0.5 * dense) * in[c] + dense * x); }
+        // linjojen luku ja LFO
+        ph0 += lfoHz / fs; const bool tick = ph0 >= 1.0; if (tick) ph0 -= 1.0;
+        double v[N];
+        double sumC[2] = { 0, 0 };
+        for (int i = 0; i < N; ++i)
+        {
+            cur[i] += glide * (tgt[i] - cur[i]);
+            double m = 0;
+            if (idx > 0.0)
+            {
+                ph[i] += lfoHz * (0.9 + 0.013 * i) / fs; if (ph[i] >= 1.0) ph[i] -= 1.0;
+                m = std::sin (2.0 * kPi * ph[i]);
+            }
+            else if (idx < 0.0)
+            {
+                if (tick) rndT[i] = rng.bi();
+                rnd[i] += rndA * (rndT[i] - rnd[i]);
+                m = rnd[i];
+            }
+            const double depth = idx * idx * std::min (0.25 * cur[i], 0.012 * fs);
+            v[i] = line[i].getf (cur[i] + depth * (1.0 + m));
+            sumC[i & 1] += v[i];
+        }
+        // silmukka: sävy, vahvistus, tila
+        double fbv[N];
+        for (int i = 0; i < N; ++i)
+        {
+            double s = v[i];
+            if (! frozen && tone != 0.0) { double bp, h; const double lo = svf[i].tick (s, bp, h); s = tone < 0 ? lo : h; }
+            fbv[i] = s * gl[i];
+        }
+        // rakenne
+        double w[N];
+        if (structure == 1)
+        {
+            double sum = 0; for (int i = 0; i < N; ++i) sum += fbv[i];
+            const double k = 2.0 / N * sum;
+            for (int i = 0; i < N; ++i) w[i] = fbv[i] - k;              // Householder
+        }
+        else if (structure == 2)
+        {
+            for (int i = 0; i < N; ++i) w[i] = fbv[(i + N - 1) % N];   // ketju: i-1 -> i (kanava vaihtuu joka askel)
+        }
+        else for (int i = 0; i < N; ++i) w[i] = fbv[i];
+        // shimmer: oktaavi ylös kanavasummasta takaisin silmukkaan
+        double sh[2] = { 0, 0 };
+        if (mode == 2) for (int c = 0; c < 2; ++c) sh[c] = 0.3 * shim[c].tick ((float) (sumC[c] * (1.0 / 8.0)));
+        // tila: LIM = verhoon perustuva rajoitin, DST = leikkuri
+        double peak = 0;
+        for (int i = 0; i < N; ++i) peak = std::max (peak, std::abs (w[i]));
+        if (mode != 1)
+        {
+            const double want = peak > 0.5 ? 0.5 / peak : 1.0;
+            lim = want < lim ? want : lim + 0.0005 * (want - lim);
+        }
+        for (int i = 0; i < N; ++i)
+        {
+            double s = w[i] + sh[i & 1] * gl[i];
+            if (mode == 1)
+            {
+                // epäsymmetrinen leikkuri, piensignaalivahvistus 1: hiljaiset hännät eivät kasva, kovat säröytyvät
+                const double d = 1.6 + 2.0 * std::max (0.0, regen - 0.5), b = 0.12, tb = std::tanh (b);
+                s = (std::tanh (d * s + b) - tb) / (d * (1.0 - tb * tb));
+            }
+            else s *= lim;
+            const double inj = in[i & 1] * inW[i];
+            line[i].push (dl::fbClip ((float) (inj + s)));
+        }
+        // lähtö ja duckaus
+        double oL = sumC[0] * outK, oR = sumC[1] * outK;
+        const double duck = duckAmt > 0 ? 1.0 / (1.0 + duckAmt * 15.0 * env) : 1.0;
+        float ol = (float) (oL * duck), orr = (float) (oR * duck);
+        guard.process (ol, orr);
+        l = (float) ((1.0 - mix) * l + mix * ol);
+        r = (float) ((1.0 - mix) * r + mix * orr);
+    }
+
+private:
+    void coeffs()
+    {
+        // linjojen pituudet: Dense 0 -> kaikki perusajassa (selkeä kaiku), 1 -> hajallaan 0,3..1 × aika
+        static const double spreadL[N / 2] = { 0.0, 0.137, 0.271, 0.359, 0.449, 0.523, 0.613, 0.701 };
+        static const double spreadR[N / 2] = { 0.031, 0.163, 0.241, 0.383, 0.467, 0.557, 0.587, 0.683 };
+        const double T = size * fs;
+        for (int i = 0; i < N; ++i)
+        {
+            const double sp = (i & 1) ? spreadR[i >> 1] : spreadL[i >> 1];
+            // pienellä Densellä linjat ovat aika · 1 tai 2 (kaksi kaikutasoa), isolla hajallaan
+            const double echoMul = ((i >> 1) & 1) ? 2.0 : 1.0;
+            const double dm = std::pow (dense, 0.8);
+            double len = T * ((1.0 - dm) * echoMul + dm * (1.0 - sp));
+            if (len > maxT * fs) len = T * (1.0 - dm * sp);
+            tgt[i] = std::clamp (len, 4.0, maxT * fs);
+        }
+        // regen -> silmukkavahvistus ajalle T (pidemmät linjat vaimenevat samassa ajassa)
+        double g;
+        if (regen < 0.5) g = 0.92 * std::pow (regen / 0.5, 0.7);
+        else g = 0.92 + 0.08 * std::min (1.0, (regen - 0.5) / 0.08);
+        if (mode == 1 && regen > 0.5) g *= 1.0 + 0.04 * (regen - 0.5);
+        if (frozen) g = 1.0;
+        for (int i = 0; i < N; ++i)
+        {
+            const double rel = cur[i] > 1.0 ? cur[i] / std::max (4.0, T) : 1.0;
+            gl[i] = g >= 1.0 ? g : std::pow (g, std::clamp (rel, 0.25, 2.5));
+        }
+        duckAmt = frozen ? 0.0 : std::clamp ((regen - 0.75) / 0.25, 0.0, 1.0);
+        // sävy: DJ-suodin
+        const double a = std::abs (tone);
+        const double fc = tone < 0 ? 20000.0 * std::pow (300.0 / 20000.0, a) : 20.0 * std::pow (150.0, a);
+        for (auto& s : svf) s.set (fc, 0.75, fs);
+        // tulon jako linjoille: pienellä Densellä vain "perus"linjat
+        for (int i = 0; i < N; ++i) inW[i] = 0.35;
+        outK = 0.9 / std::sqrt (N / 2.0) * (1.0 + 0.6 * (1.0 - dense));
+        glide = 1.0 - std::exp (-1.0 / (0.06 * fs));
+        rndA = 1.0 - std::exp (-2.0 * kPi * std::max (0.5, lfoHz * 2.0) / fs);
+        envRel = std::exp (-1.0 / (0.12 * fs));
+        static const double dms[2][3] = { { 5.3, 9.7, 17.1 }, { 6.1, 8.9, 19.3 } };
+        for (int c = 0; c < 2; ++c)
+            for (int j = 0; j < 3; ++j)
+            {
+                diff[c][j].setLen ((int) (std::min (dms[c][j] * 0.001 * fs * (0.5 + 2.0 * std::min (1.0, size)), 0.055 * fs)));
+                diff[c][j].g = (float) (0.7 * dense);
+            }
+        for (int c = 0; c < 2; ++c) shim[c].setRatio (2.0);
+    }
+
+    double fs = 48000, maxT = 4, size = 0.4, dense = 0.5, regen = 0.4, tone = 0, lfoHz = 0.3, idx = 0, mix = 0.4;
+    double gl[N] {}, cur[N] {}, tgt[N] {}, ph[N] {}, rnd[N] {}, rndT[N] {}, y[N] {}, inW[N] {};
+    double ph0 = 0, env = 0, envRel = 0.999, lim = 1, duckAmt = 0, outK = 0.25, glide = 0.001, rndA = 0.001;
+    int mode = 0, structure = 1, ctl = 0;
+    bool frozen = false, dirty = true;
+    rv::Delay line[N];
+    Svf svf[N];
+    rv::Allpass diff[2][3];
+    rv::PitchShift shim[2];
+    rv::Rng rng;
+    rv::WetGuard guard;
 };
 
 } // namespace kfx
