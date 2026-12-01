@@ -197,11 +197,18 @@ Alun perin Pum-rumpusyntikasta. Ei JUCEa.
 ### 909-symbaalit ilman näytteitä (`kdrum::RomCymbal`)
 
 TR-909:n hatit, crash ja ride ovat 6-bittisiä näytteitä oikeista symbaaleista, minkä takia useimmat
-rumpusyntikat eivät saa niitä aikaan. `RomCymbal` tekee saman ketjun synteettisesti. Ketju on mitattu
-oikeista 909-näytteistä (näytteitä ei ole repossa):
+rumpusyntikat eivät saa niitä aikaan. `RomCymbal` tekee saman ketjun synteettisesti. Ketju on mitattu ja
+kalibroitu oikeista 909-näytteistä, ja sävyä on säädetty kuuntelupalautteen mukaan (näytteitä ei ole repossa):
 
-1. **Tiheä ydin** renderöidään kerran "ROMiksi": 400–1200 vaimenevaa moodia (hidas taajuusjitter) ja
-   kolmasosaoktaaveittain muotoiltu kohina. Spektriprofiili on mitattu kustakin tyypistä (suljettu, avoin, crash, ride).
+1. **Tiheä ydin** renderöidään kerran "ROMiksi":
+   - 150–350 vaimenevaa osasäveltä. Niitä on yläpäässä tiheämmin kuin alapäässä, kuten metallilevyssä,
+     joten diskantti on ilmavaa eikä harvoja viivoja.
+   - **Huojunta**: osasävelten voimakkuus aaltoilee, ja tarvittaessa myös taajuus vaeltaa. Mitattu: oikeiden
+     909-symbaalien hieno spektri vaihtuu ~30 ms:n välein.
+   - **Isku**: matala-keskialueen jysähdys ja kapulan napsahdus.
+   - **Kukoistus**: 6–10 kHz nousee iskun jälkeen.
+   - **Heilahdus**: kaistat aaltoilevat 3–8 Hz:n tahdissa.
+   - Pehmeä **nousu**. Oikean avoimen hatin ensimmäiset ~2,5 ms ovat runkoa hiljaisempia.
 2. **6-bittinen kvantisointi** täyteen skaalaan normitettuna, joten kohina hiljenee äänen mukana.
 3. **Nollannen kertaluvun pito ilman rekonstruktiosuodinta.** Mitattu: hattien yläpään peilikuvat peilautuvat
    15,15 kHz:n ympäri, eli ROM-taajuus on ~30,3 kHz. Crash on ~35,4 kHz ja ride ~37,4 kHz. Peilikuvien taso vastaa
@@ -210,14 +217,14 @@ oikeista 909-näytteistä (näytteitä ei ole repossa):
 5. Vasta sitten **VCA**: suljettu 0,125 s ja avoin 2 s (eksponentiaalinen), crash ja ride lineaarisesti nollaan 0,9 s:ssa.
 
 Toisto on 8× ylinäytteistetty ja desimoitu 192-tappisella FIR:llä, joten peilikuvat ovat oikeassa paikassa
-eivätkä laskostu. Mitattu ero oikeisiin (kolmasosaoktaavispektri / 10 ms:n verho, rms): suljettu 4,1 / 3,8 dB,
-avoin 2,4 / 1,5 dB, crash 4,1 / 8,3 dB, ride 2,6 / 1,1 dB.
+eivätkä laskostu. Mitattu ero oikeisiin (kolmasosaoktaavispektri / 10–50 ms:n verho, rms): suljettu 4,2 / 3,6 dB,
+avoin 4,3 / 1,2 dB (hieman kirkkaampi kuin oikea: kuuntelussa aidoin), crash 5,5 / 8,3 dB, ride 5,8 / 0,8 dB.
 
 ```cpp
 kdrum::RomCymbal hh;
 hh.prepare (sampleRate);
 auto s = kdrum::RomCymbal::defaults (kdrum::RomCymbal::tOpen);
-s.tone = 0.0; s.tilt = 0.0; s.bits = 6; s.romRate = 30310; // tai -1 = tyypin oletus
+s.tilt = 0.0; s.metal = -1; s.fmShare = -1;  // -1 = tyypin oletus
 hh.build (s);                    // raskas (~10–100 ms): vain kun muoto muuttuu, mieluiten taustasäikeessä
 bool lin; hh.setDecay (kdrum::RomCymbal::defaultDecay (s.type, lin), lin);
 hh.setHighpass (300);
@@ -225,8 +232,25 @@ hh.trigger (velocity);           // suljettu hatti: avoin.choke()
 float y = hh.tick();
 ```
 
-Muoto: `tone` (oktaavit), `tilt` (dB/okt), `metal` (moodit vs. kohina), `coreDecay`, `romLen`, `romRate`,
-`bits`, `darken` (korkeat vaimenevat nopeammin), `bell` (riden kellon osasävelet) ja `seed` (eri symbaali).
+Muodon säätimet (kaikki `-1` = tyypin oletus):
+
+| Säädin | Mitä |
+|---|---|
+| `tone`, `tilt`, `eq[18]` | profiilin siirto oktaaveina, kallistus dB/okt, lisä-EQ kolmasosaoktaaveittain |
+| `metal` | osasävelet (1) vai kohina (0) |
+| `modes` | osasävelten määrä: vähemmän = helisevämpi, enemmän = sihisevämpi |
+| `shimmer`, `fmShare` | huojunnan määrä ja kuinka paljon siitä on taajuusvaellusta. 0,1 = vakaat, kirkkaat osasävelet, 1 = sihisevämpi |
+| `hit`, `click`, `attack` | jysähdys, kapulan napsahdus, nousuaika (ms) |
+| `bloom`, `swing`, `darken` | kukoistus, heilahdus, korkeat vaimenevat nopeammin |
+| `coreDecay`, `romLen`, `romRate`, `bits` | ytimen decay, ROMin pituus, ROM-taajuus, bittisyvyys |
+| `bell`, `seed` | riden kellon osasävelet, eri symbaali |
+
+Kuuntelun perusteella kaikki nämä suunnat ovat käyttökelpoisia, ja ne saa säätimillä aikaan:
+- kohinaisempi (`metal` 0,85, `fmShare` 1)
+- puhtaat osasävelet (`metal` 1)
+- vakaat ja kirkkaat (`fmShare` 0,1)
+- helisevä (`modes` 100)
+- kirkas (`tilt` +2,5, avoimen hatin oletus)
 
 ## Kaiut (`Reverbs.h`, nimiavaruus `kfx`)
 
@@ -553,7 +577,8 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 ## Muutokset 1.12.2026
 
 - **`kdrum::RomCymbal`** (`Drums.h`): 909-tyyppiset hatit, crash ja ride ilman näytteitä, ketju mitattu oikeista
-  909-näytteistä. Testit `tests/drums_test.cpp`, näytteet `samples/hh*.mp3`.
+  909-näytteistä ja sävy hiottu kuuntelupalautteella (heleys, isku, heilahdus, ei "tukkoista nenää").
+  Testit `tests/drums_test.cpp`, näytteet `samples/hh*.mp3`.
 
 - **Kaiut** (`Reverbs.h`): perusalgoritmit Sali, Levy (Dattorro), Huone (kuvalähdemalli), Jousi ja MustaAukko.
 - **Delayt** (`Delays.h`): Perusviive, Diffuusioviive, Aikakone (Time Machine / Tap-O-Matic -henkinen) ja Ilmakeha

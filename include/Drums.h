@@ -295,8 +295,17 @@ public:
         double romRate = -1.0;    // ROM-näytetaajuus Hz (-1 = oletus)
         double bits = 6.0;        // kvantisointi (4..16)
         double darken = 0.0;      // korkeat moodit vaimenevat nopeammin (0..1)
+        double hit = -1.0;        // isku: matala-keskialueen jysähdys iskun hetkellä (-1 = oletus)
+        double bloom = -1.0;      // diskantit nousevat iskun jälkeen (energia siirtyy ylös) (-1 = oletus)
+        double swing = -1.0;      // heilahdus: hidas aaltoilu kaistoittain (-1 = oletus)
+        double fmShare = -1.0;    // huojunnasta taajuusvaellusta (1) vai pelkkää tason aaltoilua (0) (-1 = oletus)
+        double attack = -1.0;     // nousuaika ms: pehmentää iskun alun (-1 = oletus)
+        double click = -1.0;      // kapulan napsahdus 0..1 (-1 = oletus)
+        int modes = -1;           // moodien määrä (-1 = tyypin oletus): vähemmän = helisevämpi, enemmän = sihisevämpi
+        double shimmer = -1.0;    // moodien nopea huojunta (taajuus ja taso): elävä, sihisevä pinta (-1 = oletus)
         double bell = -1.0;       // kellon iskuosat (ride) 0..1 (-1 = oletus)
         uint32_t seed = 909;
+        double eq[18] {};         // lisäys profiiliin (dB) kolmasosaoktaaveittain 400 Hz … 15 kHz
     };
     static Shape defaults (int type)
     {
@@ -344,43 +353,79 @@ public:
         const double dec = sh.coreDecay > 0 ? sh.coreDecay : P.decay;
         const double metal = sh.metal >= 0 ? std::clamp (sh.metal, 0.0, 1.0) : P.metal;
         const double bell = sh.bell >= 0 ? std::clamp (sh.bell, 0.0, 1.0) : P.bell;
+        const double shim = sh.shimmer >= 0 ? std::clamp (sh.shimmer, 0.0, 1.0) : P.shimmer;
+        const double hit = sh.hit >= 0 ? std::clamp (sh.hit, 0.0, 1.0) : P.hit;
+        const double bloom = sh.bloom >= 0 ? std::clamp (sh.bloom, 0.0, 1.0) : P.bloom;
+        const double swing = sh.swing >= 0 ? std::clamp (sh.swing, 0.0, 1.0) : P.swing;
+        const double fmS = sh.fmShare >= 0 ? std::clamp (sh.fmShare, 0.0, 1.0) : P.fm;
+        const double atkMs = sh.attack >= 0 ? std::clamp (sh.attack, 0.0, 50.0) : P.attack;
+        const double clickL = sh.click >= 0 ? std::clamp (sh.click, 0.0, 1.0) : P.click;
+        const double tiltAll = sh.tilt + P.tilt;
+        const double swDecay = std::exp (-1.0 / (0.45 * rate));
+        const double bloomT = P.bloomTime;
         const int n = std::max (16, (int) (len * rate));
         std::vector<double> x ((size_t) n, 0.0);
         Rng rng (sh.seed);
-        const double nyq = 0.47 * rate;
+        // heilahdus: puolen oktaavin ryhmät aaltoilevat yhdessä 3–8 Hz:n tahdissa, syvyys hiipuu ~0,4 s:ssa
+        double swF[16], swP[16];
+        for (int g = 0; g < 16; ++g) { swF[g] = 3.0 + 5.0 * rng.uni(); swP[g] = 2.0 * kPi * rng.uni(); }
+        const double nyq = 0.497 * rate;
         auto gainAt = [&] (double f) {   // profiili (dB) -> lineaarinen
             const double ff = f / std::pow (2.0, sh.tone);
-            double db = interp (P.db, ff) + sh.tilt * std::log2 (f / 5000.0);
+            double raw[18], prof[18]; for (int i = 0; i < 18; ++i) raw[i] = P.db[i] + sh.eq[i];
+            // alle 5 kHz:n kolmasosaoktaavien aaltoilu tasoitetaan: kiinteät kuopat ja kyttyrät kuulostavat
+            // vokaaliformanteilta ("tukkoinen nenä"), vaikka oikeassa ne johtuvat satunnaisista osasävelistä
+            for (int i = 0; i < 18; ++i)
+                prof[i] = (kFc[i] < 5000 && i > 0 && i < 17) ? 0.25 * raw[i - 1] + 0.5 * raw[i] + 0.25 * raw[i + 1] : raw[i];
+            double db = interp (prof, ff) + tiltAll * std::log2 (f / 5000.0);
             return std::pow (10.0, db / 20.0);
         };
-        // --- 1a. moodit: log-tasainen jakauma 250 Hz .. 0,47·ROM-taajuus. Kompleksinen kierto näytteittäin,
+        // --- 1a. moodit: log-tasainen jakauma 250 Hz .. ROM-taajuuden puolikas. Kompleksinen kierto näytteittäin,
         //     hidas taajuusjitter päivitetään 64 näytteen välein (symbaalin "kiehunta")
-        const int M = P.modes;
-        const double mNorm = std::sqrt (320.0 / M);
+        const int M = sh.modes > 0 ? std::clamp (sh.modes, 8, 4000) : P.modes;
+        const double mNorm = std::sqrt (320.0 / M) * 0.25;
         for (int k = 0; k < M; ++k)
         {
-            const double u = (k + rng.uni()) / M;
-            const double f0 = 250.0 * std::pow (nyq / 250.0, u);
-            // moodien tiheys kasvaa taajuuden mukana: amplitudi skaalataan kaistanleveyden neliöjuurella
-            const double amp = mNorm * gainAt (f0) * std::sqrt (f0 / 5000.0) * (0.35 + 1.3 * rng.uni());
+            // moodien tiheys ~ f^beta (levyssä moodeja on lähes tasaisesti hertseittäin, joten yläpäässä on
+            // tiheämpää kuin log-jakaumassa: ilmava sihinä eikä harvoja viivoja). Amplitudi kompensoi tiheyden.
+            const double u = (k + rng.uni()) / M, b1 = kBeta + 1.0;
+            const double f0 = std::pow (std::pow (250.0, b1) + u * (std::pow (nyq, b1) - std::pow (250.0, b1)), 1.0 / b1);
+            const double amp = mNorm * gainAt (f0) * std::pow (f0 / 5000.0, -0.5 * kBeta) * (0.35 + 1.3 * rng.uni());
             const double dk = sh.darken + P.darken;
             const double t60 = dec * (0.7 + 0.6 * rng.uni()) * std::pow (std::max (0.2, f0 / 3000.0), -dk);
             const double r = std::exp (-6.9078 / (t60 * rate));
             const double ph0 = 2.0 * kPi * rng.uni();
             double re = std::cos (ph0) * amp * metal, im = std::sin (ph0) * amp * metal;
-            const double jit = f0 * 0.002 * (0.5 + rng.uni());
-            double drift = 0, cr = 1, ci = 0;
+            // huojunta: taajuus vaeltaa ja taso aaltoilee satunnaisesti ~20–60 Hz:n tahtiin (kuten epälineaarisesti
+            // kytkeytyneet symbaalin moodit). Mitattu: oikeiden 909-symbaalien hieno spektri vaihtuu nopeasti.
+            const double jit = f0 * (0.0015 + 0.012 * shim) * fmS * (0.5 + rng.uni());
+            const double amDepth = 0.85 * shim;
+            double drift = 0, driftT = 0, am = 1, amT = 1, cr = 1, ci = 0;
             const double floorA = 1e-7 * amp * metal;
+            const int upd = 32;
+            // kukoistus: korkeat moodit alkavat hiljempaa ja nousevat (energia siirtyy iskusta ylöspäin)
+            // mitattu (crash): 6–10 kHz nousee ~10 dB, ylin oktaavi vain ~4 dB -> kumpu, huippu ~7,5 kHz
+            const double oc = std::log2 (f0 / 7500.0);
+            const double b0 = 1.0 - bloom * std::exp (-oc * oc / (2.0 * 0.55 * 0.55));
+            const double bR = std::exp (-1.0 / (std::max (0.001, bloomT) * rate));
+            double bE = 1.0 - b0;
+            const int grp = std::clamp ((int) (2.0 * std::log2 (f0 / 250.0)), 0, 15);
+            const double swW = 2.0 * kPi * swF[grp] / rate;
+            double swD = swing * 0.6, sw = 1.0;
             for (int i = 0; i < n; ++i)
             {
-                if ((i & 63) == 0)
+                if ((i % upd) == 0)
                 {
-                    drift += 0.7 * (rng.bi() * jit - drift);
+                    if (rng.uni() < 0.35) { driftT = rng.bi() * jit; amT = 1.0 - amDepth * rng.uni(); }
+                    drift += 0.5 * (driftT - drift); am += 0.5 * (amT - am);
                     const double w = 2.0 * kPi * (f0 + drift) / rate;
                     cr = r * std::cos (w); ci = r * std::sin (w);
+                    sw = 1.0 + swD * std::sin (swW * i + swP[grp]);
                 }
+                swD *= swDecay;
+                bE *= bR;
                 const double nr = re * cr - im * ci; im = re * ci + im * cr; re = nr;
-                x[(size_t) i] += im;
+                x[(size_t) i] += im * am * (1.0 - bE) * sw;
                 if ((i & 255) == 0 && std::abs (re) + std::abs (im) < floorA) break;
             }
         }
@@ -390,7 +435,10 @@ public:
             std::vector<double> w ((size_t) n);
             for (auto& v : w) v = rng.bi();
             std::vector<double> acc ((size_t) n, 0.0);
-            for (double fc = 250.0; fc < nyq; fc *= std::pow (2.0, 1.0 / 3.0))
+            std::vector<double> centers;
+            for (double fc = 250.0; fc < nyq; fc *= std::pow (2.0, 1.0 / 3.0)) centers.push_back (fc);
+            if (centers.back() < 0.45 * rate) centers.push_back (0.465 * rate);   // ylin kaista aivan pidon rajaan asti
+            for (double fc : centers)
             {
                 const double rb = std::exp (-6.9078 / (dec * 0.8 * std::pow (std::max (0.2, fc / 3000.0), -(sh.darken + P.darken)) * rate));
                 double eb = 1.0;
@@ -421,10 +469,33 @@ public:
                 for (int i = 0; i < n; ++i) { x[(size_t) i] += a * std::sin (ph); ph += 2 * kPi * f / rate; a *= r; }
             }
         }
-        // --- isku: 1,5 ms:n kohinapurske (kapula)
+        // --- isku: kapulan napsahdus (1,5 ms kohinaa) ja matala-keskialueen jysähdys (kaista ~300 Hz – 2 kHz,
+        //     hiipuu hitTime-ajassa). Oikeissa näytteissä 300–1600 Hz on iskun hetkellä lähes yhtä voimakas kuin
+        //     diskantti ja painuu sitten nopeasti.
         {
             const int m = std::min (n, (int) (0.0015 * rate));
-            for (int i = 0; i < m; ++i) x[(size_t) i] += 0.25 * rng.bi() * (1.0 - (double) i / m);
+            for (int i = 0; i < m; ++i) x[(size_t) i] += clickL * rng.bi() * (1.0 - (double) i / m);
+            if (hit > 0)
+            {
+                double s1 = 0, s2 = 0, e = 1.0;
+                const double g = std::tan (kPi * 600.0 / rate), k = 1.0 / 0.6;
+                const double a1 = 1.0 / (1.0 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                const double rr = std::exp (-1.0 / (std::max (0.002, P.hitTime) * rate));
+                for (int i = 0; i < n && e > 1e-5; ++i)
+                {
+                    const double v3 = rng.bi() - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+                    s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
+                    x[(size_t) i] += hit * 18.0 * k * v1 * e;
+                    e *= rr;
+                }
+            }
+        }
+        // --- nousu: pehmeä alku (mitattu: oikean avoimen hatin ensimmäiset ~2,5 ms ovat runkoa hiljaisempia;
+        //     liian jyrkkä alku kuulostaa säröltä ja syö 6-bittisen ROMin tarkkuuden rungolta)
+        if (atkMs > 0)
+        {
+            const int m = std::min (n, (int) (atkMs * 0.001 * rate));
+            for (int i = 0; i < m; ++i) { const double u = (double) i / m; x[(size_t) i] *= 0.5 - 0.5 * std::cos (kPi * u); }
         }
         // --- 2. normitus täyteen skaalaan ja kvantisointi
         double pk = 1e-12;
@@ -483,17 +554,18 @@ public:
 
 private:
     static constexpr int kTaps = 192;
-    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken; };
+    static constexpr double kBeta = -0.35;   // moodien tiheys ~ f^beta (log-jakauma olisi -1, tasainen 0)
+    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; };
     struct Lp { double a = 0.1, z = 0; double tick (double x) { z += a * (x - z); return z; } };
     static constexpr double kFc[18] = { 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 14000, 15000 };
-    // ytimen spektriprofiilit (dB kolmasosaoktaaveittain ennen pitoa), mitattu 909-näytteistä
+    // ytimen spektriprofiilit (dB kolmasosaoktaaveittain ennen pitoa), kalibroitu 909-näytteitä vasten (koko ketju)
     static const Prof& prof (int t)
     {
         static const Prof P[tTypeCount] = {
-            { { -8, -5, -2, -10, -6, -6, -6, -9, -8, -5, -3, 0, 0, 0, -2, -5, -7, -8 }, 30310, 0.12, 0.35, 0.55, 0, 400, 0 },
-            { { -4, -6, -8, -15, -7, -11, -3, -6, -5, -7, -1, -2, 0, 0, -2, -5, -6, -7 }, 30310, 0.245, 0.75, 0.35, 0, 700, 0 },
-            { { -9, 0, -4, -6, -12, -13, -12, -11, -14, -12, -8, -5, -11, -14, -12, -14, -17, -24 }, 35370, 1.0, 6.0, 0.3, 0, 1200, 0.45 },
-            { { -16, -10, -16, -10, -15, -12, -9, -17, -8, -10, -2, -9, 0, 0, 0, -3, -5, -10 }, 37370, 0.86, 1.5, 0.65, 0.35, 700, 0 } };
+            { { -11, -16, -8, -25, -12, -18, -9, -21, -11, -8, -7, -1, -2, 0, -2, -7, -7, -18 }, 30310, 0.12, 0.35, 1.0, 0, 350, 0, 0.5, 0.35, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 0.8, 0.08 },
+            { { -11, -12, -11, -20, -9, -20, -6, -8, -11, -14, 0, -6, -4, -5, -6, -8, -7, -13 }, 30310, 0.245, 0.75, 1.0, 0, 250, 0, 0.5, 0.2, 0.015, 0.3, 0.008, 0.15, 0.1, 2.5, 2.5, 0.05 },
+            { { -22, -15, -17, -19, -22, -25, -27, -9, -10, -10, 0, -6, -6, -6, -5, -13, -18, -51 }, 35370, 1.0, 6.0, 1.0, 0, 150, 0.45, 0.5, 0.55, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
+            { { -23, -22, -25, -22, -29, -21, -17, -31, -23, -26, 0, -16, -12, -8, -9, -17, -19, -42 }, 37370, 0.86, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.0, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
         return P[std::clamp (t, 0, tTypeCount - 1)];
     }
     static double interp (const double* db, double f)
