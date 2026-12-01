@@ -105,6 +105,50 @@ struct DcBlock
 };
 
 // ---------------------------------------------------------------------------
+// Lo-fi suotimen ytimeen (Katkarapu, Villapaita, Kumiankka): `setLofi(bitit, taajuus, aliasointi)`.
+//   bitit 0..1     ytimen tilat ja lähtö kvantisoidaan (0 = ohi, 1 = 3 bittiä): resonanssi särkyy digitaalisesti
+//   taajuus 0..1   ydin lasketaan alennetulla näytetaajuudella (0 = ohi, 1 = 1/64) ja lähtö pidetään (ZOH)
+//   aliasointi 0..1  0 = tulo suodatetaan ennen harvennusta, 1 = paljas laskostuminen
+// Kaikki nollassa = täsmälleen alkuperäinen suodin.
+struct LoFi
+{
+    double factor = 1.0, step = 0.0, alias = 1.0, ph = 0.0;
+    // 4. asteen Butterworth-alipäästö (kaksi TPT-SVF:ää) 0.4 × uusi taajuus
+    double g = 1.0, z[2][2] {}, a1[2] {}, a2[2] {}, a3[2] {}, kq[2] { 1.8478, 0.7654 };
+    bool on() const { return factor < 1.0 || step > 0.0; }
+    void set(double bits01, double rate01, double alias01, double fsCore)
+    {
+        bits01 = std::clamp(bits01, 0.0, 1.0); rate01 = std::clamp(rate01, 0.0, 1.0);
+        factor = rate01 <= 0.0 ? 1.0 : std::pow(2.0, -6.0 * rate01);
+        step = bits01 <= 0.0 ? 0.0 : 8.0 / std::pow(2.0, 16.0 - 13.0 * bits01); // tilojen alue ~ ±4
+        alias = std::clamp(alias01, 0.0, 1.0);
+        g = std::tan(kPi * std::min(0.45, 0.4 * factor));
+        for (int i = 0; i < 2; ++i) { a1[i] = 1.0 / (1.0 + g * (g + kq[i])); a2[i] = g * a1[i]; a3[i] = g * a2[i]; }
+        (void) fsCore;
+    }
+    void reset() { ph = 0.0; for (auto& s : z) s[0] = s[1] = 0.0; }
+    double q(double v) const { return step > 0.0 ? step * std::round(v / step) : v; }
+    // true = ydin lasketaan tällä näytteellä; x = harvennettava tulo
+    bool tick(double& x)
+    {
+        if (factor >= 1.0) return true;
+        double y = x;
+        if (alias < 1.0)
+            for (int i = 0; i < 2; ++i)
+            {
+                const double v3 = y - z[i][1], v1 = a1[i] * z[i][0] + a2[i] * v3, v2 = z[i][1] + a2[i] * z[i][0] + a3[i] * v3;
+                z[i][0] = 2 * v1 - z[i][0]; z[i][1] = 2 * v2 - z[i][1];
+                y = v2;
+            }
+        ph += factor;
+        if (ph < 1.0) return false;
+        ph -= 1.0;
+        x = alias * x + (1.0 - alias) * y;
+        return true;
+    }
+};
+
+// ---------------------------------------------------------------------------
 class KatkarapuFilter
 {
 public:
@@ -117,7 +161,7 @@ public:
         for (auto* d : { &dcLp, &dcBp, &dcHp }) d->prepare(sampleRate);
         reset(); updateCoeffs();
     }
-    void reset() { s1 = s2 = 0.0; osLp.reset(); osBp.reset(); osHp.reset(); osIn.reset(); }
+    void reset() { s1 = s2 = 0.0; hLp = hBp = hHp = 0.0; lofi.reset(); osLp.reset(); osBp.reset(); osHp.reset(); osIn.reset(); }
     int  latencySamples() const { return os ? Oversampler2x::latency() : 0; }
 
     void setCutoff(double hz)    { cutoff = hz;  updateCoeffs(); }
@@ -131,20 +175,21 @@ public:
         cutoff = hz; res = std::clamp(r, 0.0, 1.0); drive = std::clamp(d, 0.0, 1.0);
         updateCoeffs();
     }
+    void setLofi(double bits01, double rate01, double alias01) { lofi.set(bits01, rate01, alias01, fs2); updateCoeffs(); }
 
     Out process(float in)
     {
         if (!os)
         {
             double lp, bp, hp;
-            tick(in, lp, bp, hp);
+            tickL(in, lp, bp, hp);
             return { (float)dcLp.process(lp), (float)dcBp.process(bp), (float)dcHp.process(hp) };
         }
         double a, b;
         osIn.upsample(in, a, b);
         double lpA, bpA, hpA, lpB, bpB, hpB;
-        tick(a, lpA, bpA, hpA);
-        tick(b, lpB, bpB, hpB);
+        tickL(a, lpA, bpA, hpA);
+        tickL(b, lpB, bpB, hpB);
         return { (float)dcLp.process(osLp.downsample(lpA, lpB)),
                  (float)dcBp.process(osBp.downsample(bpA, bpB)),
                  (float)dcHp.process(osHp.downsample(hpA, hpB)) };
@@ -154,14 +199,28 @@ private:
     bool os = true, flatHighs = false;
     double fs2 = 96000.0, cutoff = 1000.0, res = 0.3, drive = 0.2;
     double g = 0.0, k = 2.0, lim = 3.0, fold = 0.0, bias = 0.0, inGain = 1.0, outComp = 1.0;
-    double s1 = 0.0, s2 = 0.0;
+    double s1 = 0.0, s2 = 0.0, hLp = 0.0, hBp = 0.0, hHp = 0.0;
     Oversampler2x osIn, osLp, osBp, osHp;
     DcBlock dcLp, dcBp, dcHp;
+    LoFi lofi;
+
+    void tickL(double x, double& lp, double& bp, double& hp)
+    {
+        if (!lofi.on()) { tick(x, lp, bp, hp); return; }
+        if (lofi.tick(x))
+        {
+            tick(x, hLp, hBp, hHp);
+            s1 = lofi.q(s1); s2 = lofi.q(s2);
+            hLp = lofi.q(hLp); hBp = lofi.q(hBp); hHp = lofi.q(hHp);
+        }
+        lp = hLp; bp = hBp; hp = hHp;
+    }
 
     void updateCoeffs()
     {
-        const double fc = std::clamp(cutoff, 10.0, 0.45 * fs2);
-        g = std::tan(kPi * fc / fs2);
+        const double fsC = fs2 * lofi.factor;
+        const double fc = std::clamp(cutoff, 10.0, 0.45 * fsC);
+        g = std::tan(kPi * fc / fsC);
 
         // Resonance voiced toward the midrange: full strength around ~900 Hz,
         // tapering gently toward the lows and highs (log-frequency bell; the
@@ -230,7 +289,7 @@ public:
         fs2 = (os ? 2.0 : 1.0) * sampleRate;
         dc.prepare(sampleRate); reset(); updateCoeffs();
     }
-    void reset() { s.fill(0.0); bassLp = 0.0; osIn.reset(); osOut.reset(); }
+    void reset() { s.fill(0.0); bassLp = 0.0; held = 0.0; lofi.reset(); osIn.reset(); osOut.reset(); }
     int  latencySamples() const { return os ? Oversampler2x::latency() : 0; }
 
     void setCutoff(double hz)     { cutoff = hz; updateCoeffs(); }
@@ -247,18 +306,31 @@ public:
     // alle (kumimainen, märkä), ja yksi napa on selvästi muita matalammalla
     // (303:n poikkeava alin kondensaattori -> loivempi, pyöreämpi leikkaus).
     void setAcid(double a)        { acid = std::clamp(a, 0.0, 1.0); updateCoeffs(); }
+    void setLofi(double bits01, double rate01, double alias01) { lofi.set(bits01, rate01, alias01, fs2); updateCoeffs(); }
 
     float process(float in)
     {
-        if (!os) return (float)dc.process(tick(in));
+        if (!os) return (float)dc.process(tickL(in));
         double a, b;
         osIn.upsample(in, a, b);
-        const double ya = tick(a);
-        const double yb = tick(b);
+        const double ya = tickL(a);
+        const double yb = tickL(b);
         return (float)dc.process(osOut.downsample(ya, yb));
     }
 
 private:
+    LoFi lofi;
+    double held = 0.0;
+    double tickL(double x)
+    {
+        if (!lofi.on()) return tick(x);
+        if (lofi.tick(x))
+        {
+            held = lofi.q(tick(x));
+            for (auto& v : s) v = lofi.q(v);
+        }
+        return held;
+    }
     bool os = true;
     double fs2 = 96000.0, cutoff = 1000.0, res = 0.3, gain01 = 0.5, acid = 0.0;
     double k = 0.0, inGain = 1.0, outGain = 1.0, bassMakeup = 0.35, bassReturn = 0.0, bassA = 0.01, bassLp = 0.0, resKnee = 1.0;
@@ -275,8 +347,9 @@ private:
         {
             // acid: alin napa siirtyy alemmas (303:n isompi pohjakondensaattori)
             const double dt = (i == 0) ? detune[0] + (0.72 - detune[0]) * acid : detune[i];
-            const double fc = std::clamp(cutoff * dt, 10.0, 0.45 * fs2);
-            const double g = std::tan(kPi * fc / fs2);
+            const double fsC = fs2 * lofi.factor;
+            const double fc = std::clamp(cutoff * dt, 10.0, 0.45 * fsC);
+            const double g = std::tan(kPi * fc / fsC);
             G[i] = g / (1.0 + g);
         }
         // Resonance curve: more happens in the upper half of the knob.
@@ -296,7 +369,7 @@ private:
         // the bass stays strong under the singing peak. Done in parallel (not by
         // pushing more input into the loop, which would choke the resonance).
         bassReturn = 0.9 * std::clamp((res - 0.3) / 0.7, 0.0, 1.0) * (1.0 - acid);
-        bassA = 1.0 - std::exp(-2.0 * kPi * std::min(150.0, cutoff * 0.5) / fs2);
+        bassA = 1.0 - std::exp(-2.0 * kPi * std::min(150.0, cutoff * 0.5) / (fs2 * lofi.factor));
     }
 
     // Diode-pair control element: softer, rounder knee than tanh.
@@ -376,7 +449,7 @@ public:
         fs2 = (os ? 2.0 : 1.0) * sampleRate;
         dc.prepare(sampleRate); reset(); updateCoeffs();
     }
-    void reset() { s.fill(0.0); osIn.reset(); osOut.reset(); }
+    void reset() { s.fill(0.0); held = 0.0; lofi.reset(); osIn.reset(); osOut.reset(); }
     int  latencySamples() const { return os ? Oversampler2x::latency() : 0; }
 
     void setCutoff(double hz)    { cutoff = hz; updateCoeffs(); }
@@ -388,18 +461,31 @@ public:
         cutoff = hz; res = std::clamp(r, 0.0, 1.0); drive = std::clamp(d, 0.0, 1.0);
         updateCoeffs();
     }
+    void setLofi(double bits01, double rate01, double alias01) { lofi.set(bits01, rate01, alias01, fs2); updateCoeffs(); }
 
     float process(float in)
     {
-        if (!os) return (float)dc.process(tick(in));
+        if (!os) return (float)dc.process(tickL(in));
         double a, b;
         osIn.upsample(in, a, b);
-        const double ya = tick(a);
-        const double yb = tick(b);
+        const double ya = tickL(a);
+        const double yb = tickL(b);
         return (float)dc.process(osOut.downsample(ya, yb));
     }
 
 private:
+    LoFi lofi;
+    double held = 0.0;
+    double tickL(double x)
+    {
+        if (!lofi.on()) return tick(x);
+        if (lofi.tick(x))
+        {
+            held = lofi.q(tick(x));
+            for (auto& v : s) v = lofi.q(v);
+        }
+        return held;
+    }
     bool os = true;
     double fs2 = 96000.0, cutoff = 1000.0, res = 0.3, drive = 0.0;
     double g = 0.1, k = 0.0, inGain = 1.0, satL = 1.0, outGain = 1.0;
@@ -452,8 +538,9 @@ private:
         // suurella resolla piikki osuu cutoffiin, pienellä resolla suodin on
         // hieman annettua tummempi (kuten diodiportaissa yleensä).
         const double ratio = 0.3 + 0.42 * (1.0 - std::exp(-k / 7.0));
-        const double fc = std::clamp(cutoff / ratio, 10.0, 0.45 * fs2);
-        g = std::tan(kPi * fc / fs2);
+        const double fsC = fs2 * lofi.factor;
+        const double fc = std::clamp(cutoff / ratio, 10.0, 0.45 * fsC);
+        g = std::tan(kPi * fc / fsC);
 
         inGain  = 1.0 + 3.0 * drive * drive;
         satL    = 1.6 / (1.0 + 1.5 * drive);

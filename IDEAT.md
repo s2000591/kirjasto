@@ -5,51 +5,11 @@ Kun idea toteutuu, siirrä se README:hen ja poista täältä.
 
 ## Kirjastoon
 
-### Luvattuja mutta tekemättä
+Kaikki aiemmat kirjastoideat on toteutettu (1.12.2026, ks. README). Ulvonta jätettiin pois tarkoituksella:
 
-- **Lo-fi ja aliasointi suotimiin** (Katkarapu, Villapaita, Kumiankka): bittimurska, näytetaajuuden pudotus ja
-  säädin, josta kuulee digitaalisen aliasoinnin. Kiinnostavin versio on suotimen ytimen sisällä, jolloin itse
-  resonanssi särkyy digitaalisesti.
-- **Morph-makro**: nuppitilojen A/B/C-morphaus yhteiseksi palikaksi (pyydetty Kulmahiomakoneeseen ja Mehiläispesään).
-
-### Puuttuvat perusefektit
-
-- **Flanger**: through-zero, jet ja loputtomasti nouseva barberpole (Riserin pari).
-- **Trancegate**: tahdistettu portti kuvioineen.
-- **Ketjuverho**: neljä ketjutettua decay-verhoa modulaattorina (Doepfer A-143-1 / Verbos-henkinen): kynnys, skew, tilt.
-- **Kompressori ja sidechain-pumppu**, transienttimuotoilija. Mahdollisimman vähän nuppeja.
-
-### Oudompaa (erä 1)
-
-- **Piirrettävä waveshaper**: oma siirtokäyrä spline-pisteillä, morph kahden käyrän välillä.
-- **Kaaosmodulaattorit**: kaksoisheiluri, Lorenz, Rungler (itseään syöttävä siirtorekisteri).
-- **Logiikkakohina**: CMOS-henkiset XOR-portit, jakajat ja siirtorekisterit äänilähteenä (Paratek-suunta).
-- **Spektrimorph**: kahden äänen spektrien ristiinsulatus ja vokooderi Spektrikaiun STFT-ytimestä.
-- **Chip-palikat**: SID-tyylinen oskillaattori (sync, rengasmodulaatio), NES- ja Game Boy -aallot, trackerien nopea arpeggio.
-- **Binauraalipanoroija**: Mehiläispesän "pään ympärillä" -tila yleiseksi efektiksi.
-
-### Vielä oudompaa (erä 2)
-
-- **Pakkaus**: huonon MP3:n artefaktit efektinä. Spektrin karkea kvantisointi, esikaiku, "linnut" ja
-  yläpään katoaminen. Bittinopeus-nuppi 320 → 8 kbps.
-- **Hajoava silmukka**: nauhasilmukka, joka kuluu joka kierroksella. Oksidi varisee: katkoja tulee lisää ja
-  diskantti katoaa, kunnes jäljellä on kohinaa (Disintegration Loops -henkinen). Kulumisnopeus säädettävä.
-- **Elämä**: Conwayn Game of Life ajetaan spektrogrammin päällä. Taajuuskaistat syntyvät ja kuolevat naapuriensa
-  mukaan, joten ääni alkaa elää omaa elämäänsä.
-- **Varjo**: soittaa vain sen, mitä tulossa ei ole. Kohina muotoillaan tulon spektrin aukkoihin: äänen negatiivi.
-- **Kuiskaaja**: korvaa yläsävelet kohinalla mutta säilyttää spektrin verhon. Mikä tahansa ääni muuttuu
-  kuiskaukseksi (Avaruusradion sukulainen).
-- **Ulvonta**: simuloitu mikrofonin ja kaiuttimen kierto. Mikä tahansa ääni alkaa kiertää, ja kierto
-  viritetään säveleen (etäisyys = sävel).
+- **Ulvonta**: simuloitu mikrofonin ja kaiuttimen kierto.
   **HUOM: tätä ei missään nimessä saa toteuttaa eikä käyttää ideana muuallakaan.** Kirjattu vain, jottei sitä
   ehdoteta uudestaan.
-- **Modeemi**: ääni koodataan modeemin piipitykseksi (FSK) ja puretaan takaisin. Linjan laatu -nuppi lisää
-  virheitä, jolloin purettu ääni hajoaa palasiksi.
-- **Kiertorata**: äänilähde kiertää kuulijaa ellipsiradalla. Nopeus tekee Dopplerin, etäisyys tason ja sävyn.
-  Usea kappale, radat tahdistettavissa tempoon.
-- **Kolmen kappaleen LFO**: kolme toisiaan vetävää kappaletta modulaattorina. Välillä lähes jaksollinen,
-  välillä joku sinkoutuu ulos.
-- **Pakkovire**: resonaattoripankki seuraa soitettua melodiaa, joten rummut, puhe tai kohina "laulavat" sävelmän.
 
 ## Uusia syntikoita
 

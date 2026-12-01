@@ -53,6 +53,12 @@ napa laskee muita alemmas (loivempi, pyöreämpi leikkaus). Väliarvot liukuvat.
 
 Katkarapu, Villapaita ja Kumiankka ajetaan sisäisesti 2× ylinäytteistettynä. Viive: `latencySamples()` (15 näytettä).
 
+**Lo-fi suotimen ytimessä** (`setLofi(bitit, taajuus, aliasointi)`, kaikki 0..1, Katkarapu, Villapaita ja Kumiankka):
+ydin lasketaan alennetulla näytetaajuudella (taajuus 1 = 1/64) ja sen tilat kvantisoidaan (bitit 1 = 3 bittiä),
+joten itse resonanssi särkyy ja porrastuu digitaalisesti. Aliasointi 0 = tulo suodatetaan ennen harvennusta
+(4-napainen Butterworth), 1 = paljas laskostuminen (mitattu: 9 kHz → 3 kHz, kun ydin on 1/8). Kaikki nollassa =
+bittitarkasti alkuperäinen suodin. Testi `tests/chip_lofi_test.cpp`.
+
 ## Efektit (`Fx.h`, nimiavaruus `kfx`)
 
 | Luokka | Mitä | Säätimet |
@@ -374,6 +380,60 @@ voimakkuudella. Ilman asemaa PLL palaa hitaasti virityskohtaan.
 
 Omia toteutuksia yleisistä menetelmistä (ei valmistajien piirejä tai firmwarea).
 
+## Modulaatio ja modulaattorit (`Modulators.h`, nimiavaruus `kfx`)
+
+| Luokka | Mitä |
+|---|---|
+| `kfx::Flanger` | Tilat **Perus**, **Through-zero** (kuiva viivästetään, märkä kulkee sen molemmin puolin: käännetyllä märällä täysi nolla), **Jet** (eksponentiaalinen pyyhkäisy, raju feedback) ja **Barberpole** (kaksi ääntä sin²-ikkunoin, loputtomasti ylös tai alas; nopeuden etumerkki = suunta). `set(tila, Hz, syvyys, manual, feedback, mix, stereo)`, `setInvert`, `setPhase` (tahdistus) |
+| `kfx::Trancegate` | 16 askelta, 12 kuviota + oma maski, askelpituus iskuina, portin pituus, attack/release, swing, stereo-ping-pong. Isännän ppq tai vapaa juoksu. `process(l, r, ppq, bpm)` |
+| `kfx::Ketjuverho` | Neljä ketjutettua decay-verhoa (A-143-1 / Verbos -henkinen): kun vaihe laskee kynnyksen alle, seuraava herää. Skew (myöhemmät hitaampia/nopeampia), tilt (summalähdön painotus), silmukka (vaihe 4 herättää 1:n → LFO). `trigger()`, `tick()`, `stage(i)` |
+| `kfx::Heiluri` | Kaksoisheiluri (RK4): nopeus, vaimennus, potku (energian ylläpito), massa- ja pituussuhde. Lähdöt `out1/out2/tipX/tipY` |
+| `kfx::Lorenz` | Lorenzin attraktori, nopeus LFO:sta äänitaajuuteen, rho. Lähdöt x/y/z ≈ -1..1 |
+| `kfx::Rungler` | Hordijkin Rungler: A kellottaa 8-bittistä rekisteriä, data = B:n pulssi XOR viimeinen bitti, 3-bittinen DAC moduloi molempia. Silmukka lukitsee kuvion. Lähdöt `cv()` (8 tasoa), `triA/triB`, `pwm()` |
+| `kfx::KolmeKappaletta` | Kolmen kappaleen painovoima LFO:na (velocity Verlet, pehmennys, keskusjousi). Kaaos 0 = vakaa kahdeksikkorata, 1 = massat eroavat ja joku sinkoutuu välillä ulos. Lähdöt `x(i)`, `y(i)`, `dist(i, j)` |
+| `kfx::Morph` | Nuppitilojen A/B/C-morph: jatkuvat liukuvat (valinnaisesti logaritmisesti), valinnat vaihtuvat puolivälissä. `init(n, 3)`, `store(s, arvot)`, `get(morph, ulos)` |
+| `kfx::Logiikkakohina` | Neljä CMOS-kanttioskillaattoria, XOR-portit, 4040-jakaja ja 4015-siirtorekisteri, kahdeksan kytkentäkuviota, ristimodulaatio ja rekisterin DAC. 4× ylinäytteistetty. `set(Hz, hajonta, xmod, kuvio, rekisteri, sävy)`, `tick()` |
+
+## Dynamiikka (`Dynamics.h`, nimiavaruus `kfx`)
+
+| Luokka | Mitä | Säätimet |
+|---|---|---|
+| `kfx::Kompressori` | Määrä yhdistää kynnyksen (−6 → −40 dB) ja suhteen (1,5:1 → 10:1). Luonne 0 = puhdas VCA, 1 = opto (pehmeä polvi, palautuminen hidastuu pitkässä kompressiossa). Automaattinen tasonkorjaus, ulkoinen sivuketju `processSc` | `set(määrä, nopeus, luonne, mix)` |
+| `kfx::Pumppu` | Sidechain-pumppu ilman sivuketjua: tempoon tahdistettu käyrä, tai **Kuuntele**: tulon iskut laukaisevat | `set(syvyys, palautus, muoto, jakso iskuina, isku ms)`, `setListen` |
+| `kfx::Transientti` | Differentiaaliverho (SPL-henkinen): isku ja sustain −1..1 | `set(isku, sustain, ulos dB)` |
+
+## Spektriefektit (`Spectral.h`, nimiavaruus `kfx`)
+
+Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen rekonstruktio, viive = ikkunan pituus).
+
+| Luokka | Mitä | Säätimet |
+|---|---|---|
+| `kfx::Pakkaus` | Huono MP3: kaista katoaa bittinopeuden mukaan (320 kbps → 20 kHz, 8 kbps → 2,8 kHz), kerroinkaistojen karkea kvantisointi maskauskynnykseen suhteutettuna (vedenalainen kurlaus, aukot), **linnut** (korkeat binit vilkkuvat), esikaiku (2048 näytteen ikkuna) ja joint stereo -romahdus | `set(kbps, linnut, stereo)` |
+| `kfx::Elama` | Game of Life 48 taajuuskaistan × 16 askeleen ruudukossa. Tulo kylvää soluja, kuusi sääntöä (Conway, HighLife, Siemenet, Päivä ja yö, Labyrintti, Kuolematon). Elävät solut avaavat kaistan (portti) ja laulavat sitä (synteesi) | `set(askel s, sääntö, kylvö, laulu, portti, pehmeys, joka askel)` |
+| `kfx::Varjo` | Äänen negatiivi: kohina (tai koherentti sävyllinen täyte) tulon spektrin aukkoihin. Mitattu: tulon taajuudella −51 dB muuhun verrattuna | `set(leveys okt, aika s, kontrasti, sävy, seuraa)` |
+| `kfx::Kuiskaaja` | Hienorakenne kohinaksi, vakio-Q-silotettu verho säilyy (jaksollisuus 0,95 → 0,15). Kurkku pitää alimmat yläsävelet sointuvina | `set(määrä, leveys okt, ilma, kurkku)` |
+| `kfx::Spektrimorph` | Kaksi signaalia: **Vokooderi** (B:n hienorakenne, A:n verho), **Ristiin** (A:n voimakkuus, B:n vaihe), **Morph** (log-magnitudi ja vaihe), **Ristiin käänteinen**. Formanttisiirto ja kirkkaus | `set(tila, määrä, leveys, formantti st, kirkkaus)`, `process(al, ar, bl, br)` |
+
+## Oudot efektit (`Oudot.h`, nimiavaruus `kfx`)
+
+| Luokka | Mitä | Säätimet |
+|---|---|---|
+| `kfx::HajoavaSilmukka` | Nauhasilmukka, joka kuluu joka kierroksella (Disintegration Loops): kulunut ääni kirjoitetaan takaisin, joten diskantti katoaa kertautuen, oksidin vauriokartta kasvaa ja leviää (katkot) ja kohina kasvaa. `capture()`, `restore()` (alkuperäinen takaisin), automaattinen kaappaus | `set(pituus s, kuluminen, diskantti, katkot, kohina, läpi)` |
+| `kfx::Modeemi` | Monitaajuus-FSK: yksi μ-law-näyte per symboli (2–32 sävyä, 50–16000 baudia), vastaanotin korreloi jokaisen sävyn. Linjan laatu (kohina, vaihehypyt, häipymät) ja kellovirhe rikkovat purun | `set(baud, bitit, laatu, kellovirhe, linja, silotus)` |
+| `kfx::Binauraali`, `kfx::BinauralSource` | Lähde pään ympärille: ITD (Woodworth), pään varjo, takaa tummempi, korvalehden lovi korkeudelle, etäisyys (taso, ilma, lattiaheijastus). Kierto ja vaeltelu (Mehiläispesän "pään ympärillä") | `set(atsimuutti, korkeus, etäisyys m, kierto Hz, vaeltelu, leveys)` |
+| `kfx::Kiertorata` | 1–4 kopiota kiertää kuulijaa Keplerin ellipsiradoilla (kuulija polttopisteessä, nopeus vaihtelee radalla): Doppler viiveen muutoksesta, taso ja ilma etäisyydestä, binauraalinen suunta | `set(kappaleet, kierrosaika s, säde m, eksentrisyys, kallistus °, Doppler, hajonta)`, `setPhase` |
+| `kfx::Pakkovire` | Resonaattoripankki (6 ääntä × 12 yläsäveltä) seuraa MIDI-säveliä: rummut, puhe tai kohina laulavat sävelmän. Mono-legato liu'ulla, drooni, automaattinen taso | `set(q, yläsävelet, kirkkaus, liuku s, release s, mix, mono)`, `noteOn/noteOff`, `setDrone` |
+| `kfx::Muotoilija` | Piirrettävä waveshaper: kaksi 9 pisteen käyrää (Catmull–Rom), morph, drive, bias, ylitys Leikkaa/Taita/Kierrä, symmetria, 2× ylinäytteistys | `setPoint(käyrä, i, y)`, `set(morph, drive dB, bias, ylitys, symmetrinen)`, `setTone` |
+
+## Chip-palikat (`Chip.h`, nimiavaruus `kchip`)
+
+| Luokka | Mitä |
+|---|---|
+| `kchip::SidOsc` | SID-henkinen: kolmio, saha, pulssi, kohina (23-bittinen LFSR) ja niiden bittitason AND-yhdistelmät, kova synkka ja rengasmodulaatio toisesta oskillaattorista |
+| `kchip::NesPulse`, `NesTri`, `NesNoise` | NES: pulssi neljällä pulssisuhteella ja 4-bittisellä voimakkuudella, 32-askelinen kolmio, 15-bittinen kohina (pitkä / lyhyt 93 askeleen sävyllinen tila, 16 jaksoa) |
+| `kchip::GbWave` | Game Boy -aaltokanava: 32 × 4-bittinen taulukko, voimakkuus 100/50/25 %, kuusi valmista aaltoa |
+| `kchip::Arp` | Trackerin nopea arpeggio (50/60 Hz tai vapaa), enintään 8 intervallia |
+
 ## Käyttö
 
 ```cpp
@@ -423,6 +483,12 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 1.12.2026 (ilta)
+
+- Uudet palikat: `Modulators.h`, `Dynamics.h`, `Spectral.h`, `Oudot.h` ja `Chip.h` (IDEAT.md:n kirjastoideat Ulvontaa lukuun ottamatta).
+  Lo-fi suotimien ytimeen (`setLofi`). Testit `modulators_test`, `oudot_test` ja `chip_lofi_test`.
+- Käytössä [newstuff](https://github.com/s2000591/newstuff)-repon plugineissa.
 
 ## Muutokset 1.12.2026
 
@@ -708,6 +774,9 @@ g++ -std=c++17 -O2 -Iinclude tests/classics_test.cpp -o classics_test && ./class
 g++ -std=c++17 -O2 -Iinclude tests/reverbs_test.cpp -o reverbs_test && ./reverbs_test
 g++ -std=c++17 -O2 -Iinclude tests/delays_test.cpp -o delays_test && ./delays_test
 g++ -std=c++17 -O2 -Iinclude tests/perus_test.cpp -o perus_test && ./perus_test
+g++ -std=c++17 -O2 -Iinclude tests/modulators_test.cpp -o modulators_test && ./modulators_test   # modulaatio + dynamiikka
+g++ -std=c++17 -O2 -Iinclude tests/oudot_test.cpp -o oudot_test && ./oudot_test                  # spektri + oudot
+g++ -std=c++17 -O2 -Iinclude tests/chip_lofi_test.cpp -o chip_lofi_test && ./chip_lofi_test      # chip + suodinten lo-fi
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples
