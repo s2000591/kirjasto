@@ -57,6 +57,37 @@ int main()
         for (int i = 0; i < 1000; ++i) { const float y = c.process (std::sin (i * 0.01f)); if (std::find (lv.begin(), lv.end(), y) == lv.end()) lv.push_back (y); }
         check (lv.size() <= 9, "murska 3 bittiä", (double) lv.size());
     }
+    { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
+        for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
+        {
+            RomCymbal c; c.prepare (fs);
+            auto sh = RomCymbal::defaults (ty);
+            c.build (sh);
+            std::vector<float> lv;
+            for (float v : c.romData()) if (std::find (lv.begin(), lv.end(), v) == lv.end()) lv.push_back (v);
+            char b[160]; std::snprintf (b, sizeof b, "%s: 6-bittinen ROM, tasoja", RomCymbal::typeName (ty));
+            check (lv.size() <= 64 && lv.size() > 30, b, (double) lv.size());
+            bool lin; c.setDecay (RomCymbal::defaultDecay (ty, lin), lin);
+            c.trigger (1.0f);
+            std::vector<float> y; bool fin = true; float pk = 0;
+            for (int i = 0; i < (int) (2.5 * fs); ++i) { const float v = c.tick(); fin &= std::isfinite (v); pk = std::max (pk, std::abs (v)); y.push_back (v); }
+            int last = 0; for (int i = 0; i < (int) y.size(); ++i) if (std::abs (y[(size_t) i]) > 1e-4f * pk) last = i;
+            std::snprintf (b, sizeof b, "%s: äärellinen, soi enintään ROMin pituuden (s)", RomCymbal::typeName (ty));
+            check (fin && last / fs <= c.romSeconds() + 0.01, b, last / fs);
+        }
+        // peilikuvat: suljetun hatin ROM-taajuus 30,31 kHz -> 13 kHz:n sisältö peilautuu 17,31 kHz:iin
+        RomCymbal c; c.prepare (fs);
+        auto sh = RomCymbal::defaults (RomCymbal::tOpen); c.build (sh); c.setDecay (2.0); c.trigger (1.0f);
+        std::vector<float> y; for (int i = 0; i < 8192; ++i) y.push_back (c.tick());
+        auto bandDb = [&] (double f0, double f1) {
+            double e = 0; for (double f = f0; f < f1; f += 25.0) { double re = 0, im = 0;
+                for (int i = 0; i < 8192; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * 3.14159265 * i / 8191); re += y[(size_t) i] * w * std::cos (2 * 3.14159265 * f * i / fs); im += y[(size_t) i] * w * std::sin (2 * 3.14159265 * f * i / fs); }
+                e += re * re + im * im; }
+            return 10 * std::log10 (e + 1e-30); };
+        const double inband = bandDb (12000, 14000), image = bandDb (16310, 18310), above = bandDb (19000, 21000);
+        check (image > inband - 12 && image < inband, "avoin hatti: peilikuvat 16–18 kHz (dB alle 12–14 kHz:n)", inband - image);
+        check (above < image, "peilikuvat heikkenevät ylöspäin (sinc)", image - above);
+    }
     std::printf (fails ? "%d VIRHETTÄ\n" : "KAIKKI OK\n", fails);
     return fails ? 1 : 0;
 }

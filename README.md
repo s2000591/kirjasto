@@ -194,6 +194,40 @@ Alun perin Pum-rumpusyntikasta. Ei JUCEa.
 | `DelayLine` | lyhyt viivelinja (kampa, Haas, viivekompensointi) |
 | `Rng` | toistettava xorshift-satunnaisluku |
 
+### 909-symbaalit ilman näytteitä (`kdrum::RomCymbal`)
+
+TR-909:n hatit, crash ja ride ovat 6-bittisiä näytteitä oikeista symbaaleista, minkä takia useimmat
+rumpusyntikat eivät saa niitä aikaan. `RomCymbal` tekee saman ketjun synteettisesti. Ketju on mitattu
+oikeista 909-näytteistä (näytteitä ei ole repossa):
+
+1. **Tiheä ydin** renderöidään kerran "ROMiksi": 400–1200 vaimenevaa moodia (hidas taajuusjitter) ja
+   kolmasosaoktaaveittain muotoiltu kohina. Spektriprofiili on mitattu kustakin tyypistä (suljettu, avoin, crash, ride).
+2. **6-bittinen kvantisointi** täyteen skaalaan normitettuna, joten kohina hiljenee äänen mukana.
+3. **Nollannen kertaluvun pito ilman rekonstruktiosuodinta.** Mitattu: hattien yläpään peilikuvat peilautuvat
+   15,15 kHz:n ympäri, eli ROM-taajuus on ~30,3 kHz. Crash on ~35,4 kHz ja ride ~37,4 kHz. Peilikuvien taso vastaa
+   pelkkää sinc-vaimennusta, eli 909:ssä ei ole suodinta niiden edessä.
+4. **ROM loppuu kesken**: avoin hatti ~245 ms, crash ~1 s.
+5. Vasta sitten **VCA**: suljettu 0,125 s ja avoin 2 s (eksponentiaalinen), crash ja ride lineaarisesti nollaan 0,9 s:ssa.
+
+Toisto on 8× ylinäytteistetty ja desimoitu 192-tappisella FIR:llä, joten peilikuvat ovat oikeassa paikassa
+eivätkä laskostu. Mitattu ero oikeisiin (kolmasosaoktaavispektri / 10 ms:n verho, rms): suljettu 4,1 / 3,8 dB,
+avoin 2,4 / 1,5 dB, crash 4,1 / 8,3 dB, ride 2,6 / 1,1 dB.
+
+```cpp
+kdrum::RomCymbal hh;
+hh.prepare (sampleRate);
+auto s = kdrum::RomCymbal::defaults (kdrum::RomCymbal::tOpen);
+s.tone = 0.0; s.tilt = 0.0; s.bits = 6; s.romRate = 30310; // tai -1 = tyypin oletus
+hh.build (s);                    // raskas (~10–100 ms): vain kun muoto muuttuu, mieluiten taustasäikeessä
+bool lin; hh.setDecay (kdrum::RomCymbal::defaultDecay (s.type, lin), lin);
+hh.setHighpass (300);
+hh.trigger (velocity);           // suljettu hatti: avoin.choke()
+float y = hh.tick();
+```
+
+Muoto: `tone` (oktaavit), `tilt` (dB/okt), `metal` (moodit vs. kohina), `coreDecay`, `romLen`, `romRate`,
+`bits`, `darken` (korkeat vaimenevat nopeammin), `bell` (riden kellon osasävelet) ja `seed` (eri symbaali).
+
 ## Kaiut (`Reverbs.h`, nimiavaruus `kfx`)
 
 Seitsemän "outoa" kaikua ja viisi perusalgoritmia (alla). Oudot on tehty MusicRadarin jutun [*We tested 7 of the weirdest reverb plugins*](https://www.musicradar.com/music-tech/we-werent-going-to-make-just-another-reverb-that-would-be-boring-we-tested-7-of-the-weirdest-reverb-plugins)
@@ -506,6 +540,9 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 1.12.2026
 
+- **`kdrum::RomCymbal`** (`Drums.h`): 909-tyyppiset hatit, crash ja ride ilman näytteitä, ketju mitattu oikeista
+  909-näytteistä. Testit `tests/drums_test.cpp`, näytteet `samples/hh*.mp3`.
+
 - **Kaiut** (`Reverbs.h`): perusalgoritmit Sali, Levy (Dattorro), Huone (kuvalähdemalli), Jousi ja MustaAukko.
 - **Delayt** (`Delays.h`): Perusviive, Diffuusioviive, Aikakone (Time Machine / Tap-O-Matic -henkinen) ja Ilmakeha
   (Electus Versio -henkinen). Testit `tests/perus_test.cpp`, näytteet `samples/pk*.mp3` (`demos/render_perus.cpp`).
@@ -742,6 +779,19 @@ DEMUXin bitit vaihtuvat kolmella eri tahdilla, `drift` on hidas sini.
 | `rx08_dfs.mp3` | DFS, Clock 0,45, Taps 0,4 |
 | `rx09_demux.mp3` | DEMUX, Freq 0,5, Feedback 0,6, bitit vaihtuvat |
 
+### 909-symbaalit (`demos/render_909.cpp`)
+
+| Tiedosto | Mitä |
+|---|---|
+| `hh01_suljettu_16osat.mp3` | Suljettu hatti, 16-osat 130 BPM, aksentit |
+| `hh02_suljettu_ja_avoin.mp3` | Suljettu ja avoin (avoin kuristuu suljetulla) |
+| `hh03_crash.mp3` | Crash |
+| `hh04_ride_8osat.mp3` | Ride 8-osina |
+| `hh05_avoin_bitit_16_8_6_4.mp3` | Avoin hatti 16, 8, 6 (909) ja 4 bitillä |
+| `hh06_avoin_rom_taajuus_48k_30k_20k_12k.mp3` | ROM-taajuus 48 kHz, 30,3 kHz (909), 20 kHz ja 12 kHz |
+| `hh07_suljettu_tumma_909_kirkas_metalli.mp3` | Muodon säädöt: tumma, 909, kirkas, metallinen |
+| `hh08_avoin_pitka_rom.mp3` | Avoin hatti pitkällä ROMilla (ei 909:n katkaisua) |
+
 ### Perusalgoritmit (`demos/render_perus.cpp`)
 
 Kuivat vertailut: kaiuille `rv00`/`rv01`, delayille `dl00`–`dl02` (sama rumpukuvio, soinnut ja melodia).
@@ -798,6 +848,7 @@ g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_
 g++ -std=c++17 -O2 -Iinclude demos/render_reverbs.cpp -o render_reverbs && ./render_reverbs samples   # kaiut (stereo)
 g++ -std=c++17 -O2 -Iinclude demos/render_delays.cpp -o render_delays && ./render_delays samples      # delayt (stereo)
 g++ -std=c++17 -O2 -Iinclude demos/render_perus.cpp -o render_perus && ./render_perus samples        # perusalgoritmit
+g++ -std=c++17 -O2 -Iinclude demos/render_909.cpp -o render_909 && ./render_909 samples              # 909-symbaalit
 ```
 
 ## Ideoita myöhemmäksi

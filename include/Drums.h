@@ -10,6 +10,7 @@
 //   Crush      — bittimurska + näytetaajuuden pudotus
 //   SmallRoom  — lyhyt neljän viiveen FDN-huone (koko, tummuus)
 //   DelayLine  — lyhyt viivelinja
+//   RomCymbal  — 909-tyyppinen symbaali/hi-hat ilman näytteitä: tiheä ydin -> 6-bittinen ROM -> pito -> VCA
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -257,6 +258,263 @@ struct DelayLine
     void clear() { std::fill (b.begin(), b.end(), 0.0f); w = 0; }
     float read (int d) const { int r = w - d; while (r < 0) r += (int) b.size(); return b[(size_t) r]; }
     void push (float x) { b[(size_t) w] = x; if (++w >= (int) b.size()) w = 0; }
+};
+
+// ===========================================================================
+// RomCymbal: 909-tyyppinen symbaali / hi-hat ilman näytteitä.
+// TR-909:n hatit, crash ja ride ovat 6-bittisiä näytteitä oikeista symbaaleista. Tämä tekee saman ketjun
+// synteettisesti (mitattu oikeista 909-näytteistä):
+//   1. tiheä symbaaliydin renderöidään kerran "ROMiksi" ROM-näytetaajuudella: satoja vaimenevia moodeja
+//      (taajuusjitter elävöittää) + kolmasosaoktaaveittain muotoiltu kohina, spektriprofiili tyypin mukaan
+//   2. ROM normitetaan täyteen skaalaan ja kvantisoidaan (909: 6 bittiä) -> kohina hiljenee äänen mukana
+//   3. toisto nollannen kertaluvun pidolla ilman rekonstruktiosuodinta (mitattu: hattien peilikuvat
+//      peilautuvat 15,15 kHz:n ympäri eli ROM-taajuus ~30,3 kHz; crash ~35,4 kHz, ride ~37,4 kHz)
+//   4. ROM loppuu kesken (avoin hatti ~245 ms, crash ~1 s) -> äkillinen loppu kuten esikuvassa
+//   5. vasta sitten analoginen VCA-verho (Decay) ja ylipäästö
+// Toisto 8× ylinäytteistettynä ja 192-tappisella FIR:llä desimoituna, joten peilikuvat pysyvät oikeassa
+// paikassa eivätkä laskostu. ROMin rakentaminen vie ~10–40 ms: kutsu build() säätimiä muutettaessa
+// (ei joka näytteellä), mieluiten taustasäikeessä. Soitto on kevyttä.
+// ===========================================================================
+class RomCymbal
+{
+public:
+    enum Type { tClosed = 0, tOpen, tCrash, tRide, tTypeCount };
+    static const char* typeName (int t)
+    {
+        static const char* n[] = { "Closed hat", "Open hat", "Crash", "Ride" };
+        return (t >= 0 && t < tTypeCount) ? n[t] : "?";
+    }
+    struct Shape
+    {
+        int type = tClosed;
+        double tone = 0.0;        // profiilin siirto oktaaveina (-1..1)
+        double tilt = 0.0;        // lisäkallistus dB/oktaavi (-6..6), 5 kHz:n ympäri
+        double metal = -1.0;      // 0 = pelkkä kohina, 1 = pelkät moodit (-1 = tyypin oletus)
+        double coreDecay = -1.0;  // ytimen oma decay -60 dB:iin (s) (-1 = oletus)
+        double romLen = -1.0;     // ROMin pituus (s) (-1 = oletus)
+        double romRate = -1.0;    // ROM-näytetaajuus Hz (-1 = oletus)
+        double bits = 6.0;        // kvantisointi (4..16)
+        double darken = 0.0;      // korkeat moodit vaimenevat nopeammin (0..1)
+        double bell = -1.0;       // kellon iskuosat (ride) 0..1 (-1 = oletus)
+        uint32_t seed = 909;
+    };
+    static Shape defaults (int type)
+    {
+        Shape s; s.type = type;
+        return s;
+    }
+    // 909:ää vastaava VCA (mitattu): suljettu 0,125 s eksp., avoin 2 s eksp. (ROM katkaisee 245 ms:ssa),
+    // crash ja ride lineaarisesti nollaan 0,9 s:ssa
+    static double defaultDecay (int type, bool& linear)
+    {
+        static const double d[tTypeCount] = { 0.125, 2.0, 0.9, 0.9 };
+        linear = type >= tCrash;
+        return d[std::clamp (type, 0, tTypeCount - 1)];
+    }
+
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        // 8× ylinäytteistys, Kaiser-ikkunoitu sinc rajalla 0,45·fs (desimoitu taajuus)
+        const int L = kTaps;
+        const double fc = std::min (0.45 * fs, 21000.0) / (8.0 * fs);
+        double sum = 0;
+        for (int n = 0; n < L; ++n)
+        {
+            const double m = n - (L - 1) * 0.5;
+            const double s = m == 0 ? 2.0 * fc : std::sin (2.0 * kPi * fc * m) / (kPi * m);
+            const double r = 2.0 * n / (L - 1) - 1.0;
+            const double w = bessel0 (8.0 * std::sqrt (std::max (0.0, 1.0 - r * r))) / bessel0 (8.0);
+            fir[n] = s * w; sum += fir[n];
+        }
+        for (auto& c : fir) c /= sum;
+        hp.a = 1.0 - std::exp (-2.0 * kPi * hpHz / fs);
+        setDecay (vcaSec);
+        reset();
+    }
+    void reset() { std::fill (std::begin (hist), std::end (hist), 0.0); hpos = 0; playing = false; pos = 0; vca = 0; hp.z = 0; }
+
+    // Rakentaa ROMin (raskas). Kutsu, kun muoto muuttuu.
+    void build (const Shape& sh)
+    {
+        shape = sh;
+        const Prof& P = prof (sh.type);
+        rate = sh.romRate > 0 ? sh.romRate : P.rate;
+        const double len = sh.romLen > 0 ? sh.romLen : P.len;
+        const double dec = sh.coreDecay > 0 ? sh.coreDecay : P.decay;
+        const double metal = sh.metal >= 0 ? std::clamp (sh.metal, 0.0, 1.0) : P.metal;
+        const double bell = sh.bell >= 0 ? std::clamp (sh.bell, 0.0, 1.0) : P.bell;
+        const int n = std::max (16, (int) (len * rate));
+        std::vector<double> x ((size_t) n, 0.0);
+        Rng rng (sh.seed);
+        const double nyq = 0.47 * rate;
+        auto gainAt = [&] (double f) {   // profiili (dB) -> lineaarinen
+            const double ff = f / std::pow (2.0, sh.tone);
+            double db = interp (P.db, ff) + sh.tilt * std::log2 (f / 5000.0);
+            return std::pow (10.0, db / 20.0);
+        };
+        // --- 1a. moodit: log-tasainen jakauma 250 Hz .. 0,47·ROM-taajuus. Kompleksinen kierto näytteittäin,
+        //     hidas taajuusjitter päivitetään 64 näytteen välein (symbaalin "kiehunta")
+        const int M = P.modes;
+        const double mNorm = std::sqrt (320.0 / M);
+        for (int k = 0; k < M; ++k)
+        {
+            const double u = (k + rng.uni()) / M;
+            const double f0 = 250.0 * std::pow (nyq / 250.0, u);
+            // moodien tiheys kasvaa taajuuden mukana: amplitudi skaalataan kaistanleveyden neliöjuurella
+            const double amp = mNorm * gainAt (f0) * std::sqrt (f0 / 5000.0) * (0.35 + 1.3 * rng.uni());
+            const double dk = sh.darken + P.darken;
+            const double t60 = dec * (0.7 + 0.6 * rng.uni()) * std::pow (std::max (0.2, f0 / 3000.0), -dk);
+            const double r = std::exp (-6.9078 / (t60 * rate));
+            const double ph0 = 2.0 * kPi * rng.uni();
+            double re = std::cos (ph0) * amp * metal, im = std::sin (ph0) * amp * metal;
+            const double jit = f0 * 0.002 * (0.5 + rng.uni());
+            double drift = 0, cr = 1, ci = 0;
+            const double floorA = 1e-7 * amp * metal;
+            for (int i = 0; i < n; ++i)
+            {
+                if ((i & 63) == 0)
+                {
+                    drift += 0.7 * (rng.bi() * jit - drift);
+                    const double w = 2.0 * kPi * (f0 + drift) / rate;
+                    cr = r * std::cos (w); ci = r * std::sin (w);
+                }
+                const double nr = re * cr - im * ci; im = re * ci + im * cr; re = nr;
+                x[(size_t) i] += im;
+                if ((i & 255) == 0 && std::abs (re) + std::abs (im) < floorA) break;
+            }
+        }
+        // --- 1b. kohina kolmasosaoktaaveittain profiilin mukaan (pesu, rakeisuus)
+        if (metal < 1.0)
+        {
+            std::vector<double> w ((size_t) n);
+            for (auto& v : w) v = rng.bi();
+            std::vector<double> acc ((size_t) n, 0.0);
+            for (double fc = 250.0; fc < nyq; fc *= std::pow (2.0, 1.0 / 3.0))
+            {
+                const double rb = std::exp (-6.9078 / (dec * 0.8 * std::pow (std::max (0.2, fc / 3000.0), -(sh.darken + P.darken)) * rate));
+                double eb = 1.0;
+                double s1 = 0, s2 = 0;
+                const double g = std::tan (kPi * std::min (fc, 0.49 * rate) / rate), q = 4.3, k = 1.0 / q;
+                const double a1 = 1.0 / (1.0 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                const double gain = gainAt (fc) * std::sqrt (fc / 5000.0) * 2.2;
+                for (int i = 0; i < n; ++i)
+                {
+                    const double v3 = w[(size_t) i] - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+                    s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
+                    acc[(size_t) i] += gain * k * v1 * eb;
+                    eb *= rb;
+                }
+            }
+            for (int i = 0; i < n; ++i) x[(size_t) i] += (1.0 - metal) * acc[(size_t) i];
+        }
+        // --- 1c. kellon iskuosat (ride): muutama vahva epäharmoninen osasävel
+        if (bell > 0)
+        {
+            static const double br[5] = { 1.0, 1.51, 2.32, 3.04, 4.27 };
+            const double fb = 760.0 * std::pow (2.0, sh.tone);
+            for (int j = 0; j < 5; ++j)
+            {
+                const double f = fb * br[j]; if (f >= nyq) break;
+                const double r = std::exp (-6.9078 / (dec * 1.4 * rate));
+                double a = bell * 0.12 / (1 + j), ph = rng.uni() * 2 * kPi;
+                for (int i = 0; i < n; ++i) { x[(size_t) i] += a * std::sin (ph); ph += 2 * kPi * f / rate; a *= r; }
+            }
+        }
+        // --- isku: 1,5 ms:n kohinapurske (kapula)
+        {
+            const int m = std::min (n, (int) (0.0015 * rate));
+            for (int i = 0; i < m; ++i) x[(size_t) i] += 0.25 * rng.bi() * (1.0 - (double) i / m);
+        }
+        // --- 2. normitus täyteen skaalaan ja kvantisointi
+        double pk = 1e-12;
+        for (double v : x) pk = std::max (pk, std::abs (v));
+        const double q = std::pow (2.0, std::clamp (sh.bits, 2.0, 16.0) - 1.0) - 0.5;
+        rom.assign ((size_t) n, 0.0f);
+        for (int i = 0; i < n; ++i)
+        {
+            const double v = x[(size_t) i] / pk;
+            rom[(size_t) i] = (float) (std::clamp (std::floor (v * q + 0.5), -q - 0.5, q - 0.5) / q);
+        }
+        step = rate / (8.0 * fs);
+    }
+    // VCA:n decay ja ylipäästö (Hz). Eksponentiaalinen: aika -60 dB:iin. Lineaarinen: taso laskee suoraan nollaan
+    // annetussa ajassa (909:n crash: hidas alku ja kiihtyvä loppu desibeleinä).
+    void setDecay (double seconds, bool linear = false)
+    {
+        vcaSec = std::max (0.005, seconds); lin = linear;
+        vr = linear ? 1.0 : std::exp (-6.9078 / (vcaSec * fs));
+        linStep = 1.0 / (vcaSec * fs);
+    }
+    void setHighpass (double hz) { hpHz = hz; hp.a = 1.0 - std::exp (-2.0 * kPi * std::clamp (hz, 10.0, 8000.0) / fs); }
+    void trigger (float velocity = 1.0f) { playing = ! rom.empty(); pos = 0; vca = velocity; vel = velocity; setDecay (vcaSec, lin); }
+    void choke() { lin = false; vr = std::min (vr, std::exp (-6.9078 / (0.01 * fs))); }
+    bool active() const { return playing || std::abs (last) > 1e-6; }
+    double romSeconds() const { return rate > 0 ? (double) rom.size() / rate : 0.0; }
+    const std::vector<float>& romData() const { return rom; }
+    double romRate() const { return rate; }
+
+    float tick()
+    {
+        // 8 alinäytettä: ROM-indeksi pyöristetään alas (nollannen kertaluvun pito)
+        for (int s = 0; s < 8; ++s)
+        {
+            double v = 0;
+            if (playing)
+            {
+                const size_t i = (size_t) pos;
+                if (i >= rom.size()) playing = false;
+                else v = rom[i];
+                pos += step;
+            }
+            hist[hpos] = v; hist[hpos + kTaps] = v;
+            hpos = (hpos + 1) % kTaps;
+        }
+        const double* h = hist + hpos;
+        double acc = 0;
+        for (int k = 0; k < kTaps; ++k) acc += fir[k] * h[k];
+        double y = acc * vca;
+        if (lin) vca = std::max (0.0, vca - linStep * vel); else vca *= vr;
+        y -= hp.tick (y);
+        last = (float) y;
+        if (! playing && vca < 1e-5) vca = 0;
+        return last;
+    }
+
+private:
+    static constexpr int kTaps = 192;
+    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken; };
+    struct Lp { double a = 0.1, z = 0; double tick (double x) { z += a * (x - z); return z; } };
+    static constexpr double kFc[18] = { 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 14000, 15000 };
+    // ytimen spektriprofiilit (dB kolmasosaoktaaveittain ennen pitoa), mitattu 909-näytteistä
+    static const Prof& prof (int t)
+    {
+        static const Prof P[tTypeCount] = {
+            { { -8, -5, -2, -10, -6, -6, -6, -9, -8, -5, -3, 0, 0, 0, -2, -5, -7, -8 }, 30310, 0.12, 0.35, 0.55, 0, 400, 0 },
+            { { -4, -6, -8, -15, -7, -11, -3, -6, -5, -7, -1, -2, 0, 0, -2, -5, -6, -7 }, 30310, 0.245, 0.75, 0.35, 0, 700, 0 },
+            { { -9, 0, -4, -6, -12, -13, -12, -11, -14, -12, -8, -5, -11, -14, -12, -14, -17, -24 }, 35370, 1.0, 6.0, 0.3, 0, 1200, 0.45 },
+            { { -16, -10, -16, -10, -15, -12, -9, -17, -8, -10, -2, -9, 0, 0, 0, -3, -5, -10 }, 37370, 0.86, 1.5, 0.65, 0.35, 700, 0 } };
+        return P[std::clamp (t, 0, tTypeCount - 1)];
+    }
+    static double interp (const double* db, double f)
+    {
+        if (f <= kFc[0]) return db[0] - 12.0 * std::log2 (kFc[0] / std::max (20.0, f));
+        if (f >= kFc[17]) return db[17] - 12.0 * std::log2 (f / kFc[17]);
+        int i = 0; while (i < 16 && f > kFc[i + 1]) ++i;
+        const double u = std::log2 (f / kFc[i]) / std::log2 (kFc[i + 1] / kFc[i]);
+        return db[i] + u * (db[i + 1] - db[i]);
+    }
+    static double bessel0 (double x) { double s = 1, t = 1; for (int k = 1; k < 30; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; }
+
+    Shape shape;
+    std::vector<float> rom;
+    double fs = 48000, rate = 30310, step = 0.08, pos = 0, vca = 0, vr = 0.999, vcaSec = 0.12, hpHz = 300, linStep = 0, vel = 1;
+    bool playing = false, lin = false;
+    float last = 0;
+    double fir[kTaps] {};
+    double hist[2 * kTaps] {};
+    int hpos = 0;
+    Lp hp;
 };
 
 } // namespace kdrum
