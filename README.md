@@ -434,6 +434,17 @@ Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen
 | `kchip::GbWave` | Game Boy -aaltokanava: 32 × 4-bittinen taulukko, voimakkuus 100/50/25 %, kuusi valmista aaltoa |
 | `kchip::Arp` | Trackerin nopea arpeggio (50/60 Hz tai vapaa), enintään 8 intervallia |
 
+## Syntikat (`include/syntikat/`, nimiavaruus `syn`)
+
+Newstuff-repon syntikoiden äänimoottorit ilman JUCEa. Yhteiset palikat `syntikat/Yhteiset.h`: `syn::Adsr`, `syn::Lfo`,
+`syn::Poly<Ääni, N>` (polyfoninen äänenjako tai mono/legato sävelpinolla), polyBLEP-saha ja -kantti, `syn::Rng`.
+Jokaisella syntikalla on `P`-rakenne (parametrit), `set(P)`, `noteOn/noteOff/allOff`, `pitchBend` ja
+`render(L, R, n, bpm, ppq)`. Testi `tests/syntikat_test.cpp`.
+
+| Syntikka | Mitä |
+|---|---|
+| `syn::Kupla` | Fysikaalinen kuplamalli (Minnaert, van den Doel): kuplavirta nuottia kohti, sävel nousee pintaa kohti. Sävel-tila (pulputtava goa-basso, tempoon tahdistettu), Luonnollinen (kiehuva kattila), Pisara. Runko, resonoiva alipäästö ja särö |
+
 ## Käyttö
 
 ```cpp
@@ -777,6 +788,7 @@ g++ -std=c++17 -O2 -Iinclude tests/perus_test.cpp -o perus_test && ./perus_test
 g++ -std=c++17 -O2 -Iinclude tests/modulators_test.cpp -o modulators_test && ./modulators_test   # modulaatio + dynamiikka
 g++ -std=c++17 -O2 -Iinclude tests/oudot_test.cpp -o oudot_test && ./oudot_test                  # spektri + oudot
 g++ -std=c++17 -O2 -Iinclude tests/chip_lofi_test.cpp -o chip_lofi_test && ./chip_lofi_test      # chip + suodinten lo-fi
+g++ -std=c++17 -O2 -Iinclude tests/syntikat_test.cpp -o syntikat_test && ./syntikat_test         # syntikoiden moottorit
 
 # näytteiden renderöinti (WAV)
 g++ -std=c++17 -O2 -Iinclude demos/render_demos.cpp -o render_demos && ./render_demos samples

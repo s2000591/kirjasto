@@ -351,11 +351,11 @@ public:
     {
         fs = sampleRate; st.prepare (2048); rng.seedWith (seed);
         const int nb = st.bins();
-        S.assign ((size_t) nb, 0.0); P.assign ((size_t) nb, 0.0); sm.assign ((size_t) nb, 0.0);
+        S.assign ((size_t) nb, 0.0); P.assign ((size_t) nb, 0.0); sm.assign ((size_t) nb, 0.0); neg.assign ((size_t) nb, 0.0);
         for (auto& p : ph) { p.assign ((size_t) nb, 0.0); for (auto& v : p) v = 2 * rv::kPi * rng.uni(); }
         reset();
     }
-    void reset() { st.reset(); std::fill (S.begin(), S.end(), 0.0); ref = 1e-9; lvl = 0; }
+    void reset() { st.reset(); std::fill (S.begin(), S.end(), 0.0); ref = 1e-9; lvl = 0; hold = 0; }
     int latency() const { return st.latency(); }
     // leveys okt (spektrin silotus), aika s (ajallinen silotus), kontrasti 0..1, sävy 0..1 (kohina → sävyllinen),
     // seuraa 0..1 (1 = varjo hiljenee tulon mukana, 0 = soi hiljaisuudessakin)
@@ -379,18 +379,26 @@ private:
         double mx = 1e-12;
         for (int k = 1; k < nb; ++k) { S[(size_t) k] += a * (sm[(size_t) k] - S[(size_t) k]); mx = std::max (mx, S[(size_t) k]); }
         ref = std::max (mx, ref * std::exp (-st.hop() / (3.0 * fs)));
-        lvl += a * (std::sqrt (tot / nb) - lvl);
+        // energiatavoite: seuraa tuloa (follow 1) tai pidetty huippu (follow 0, soi hiljaisuudessakin)
+        lvl += a * (tot - lvl);
+        hold = std::max (lvl, hold * std::exp (-st.hop() / (8.0 * fs)));
+        const double target = 0.5 * (follow * lvl + (1.0 - follow) * hold);
         const double range = 20.0 + 60.0 * (1.0 - contrast);  // dB-alue, jolla negaatio tapahtuu
         const double refDb = 10 * std::log10 (ref + 1e-20);
-        const double outLevel = std::sqrt (ref) * ((1.0 - follow) + follow * std::min (1.0, lvl / (std::sqrt (ref / nb) + 1e-12)));
+        double sumN = 1e-20;
         for (int k = 0; k < nb; ++k)
         {
             const double f = k * fs / st.size();
-            if (f < 30 || f > 18000) { L[k] = R[k] = 0; continue; }
+            if (f < 30 || f > 18000) { neg[(size_t) k] = 0; continue; }
             const double d = 10 * std::log10 (S[(size_t) k] + 1e-20) - refDb;       // ≤ 0
             const double u = std::clamp (1.0 + d / range, 0.0, 1.0);                 // 1 = tulo soi tässä täysillä
-            const double neg = std::pow (1.0 - u, 1.0 + 3.0 * contrast);
-            const double m = outLevel * neg * 0.7;
+            neg[(size_t) k] = std::pow (1.0 - u, 1.0 + 3.0 * contrast);
+            sumN += neg[(size_t) k] * neg[(size_t) k];
+        }
+        const double scale = std::sqrt (target / sumN);
+        for (int k = 0; k < nb; ++k)
+        {
+            const double m = neg[(size_t) k] * scale;
             for (int c = 0; c < 2; ++c)
             {
                 double& p = ph[c][(size_t) k];
@@ -400,10 +408,10 @@ private:
             }
         }
     }
-    double fs = 48000, wOct = 0.3, tS = 0.2, contrast = 0.5, tonal = 0.0, follow = 1.0, ref = 1e-9, lvl = 0;
+    double fs = 48000, wOct = 0.3, tS = 0.2, contrast = 0.5, tonal = 0.0, follow = 1.0, ref = 1e-9, lvl = 0, hold = 0;
     Stft2 st;
     rv::Rng rng;
-    std::vector<double> S, P, sm, prefix, ph[2];
+    std::vector<double> S, P, sm, prefix, neg, ph[2];
 };
 
 // ===================================================================================================
@@ -524,7 +532,7 @@ private:
                     case Vokooderi:
                     {
                         const double g = std::sqrt (ea[(size_t) k] / (eb[(size_t) k] + 1e-12));
-                        y = b * (float) std::min (g, 1000.0);
+                        y = b * (float) std::min (g, 30.0);
                         break;
                     }
                     case Ristiin:

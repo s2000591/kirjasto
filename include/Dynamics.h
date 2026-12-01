@@ -169,7 +169,7 @@ public:
         const double aDb = std::max (0.0, dyn::toDb (ef + 1e-7) - dyn::toDb (es + 1e-7));
         const double sDb = std::max (0.0, dyn::toDb (el + 1e-7) - dyn::toDb (eh + 1e-7));
         double gDb = atk * std::min (18.0, aDb * 1.5) + sus * std::min (18.0, sDb * 1.0);
-        gDb = std::clamp (gDb, -24.0, 18.0);
+        gDb = std::clamp (gDb, -24.0, 12.0);
         const double g = dyn::fromDb (gDb);
         gSm += 0.5 * (g - gSm);
         l = (float) (l * gSm * out); r = (float) (r * gSm * out);
