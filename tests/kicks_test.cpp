@@ -59,6 +59,17 @@ int main()
         check (std::abs (f66 - 73) < 8, "909 TUNE 10: 66 ms:n kohdalla ~73 Hz", f66);
         check (std::abs (fe - 49.4) < 1.0, "909: loppusävel 49,4 Hz", fe);
     }
+    { // TICK: sävelletty tikki alussa; OFFSET siirtää runkoa / iskua
+        Kick::Params p; p.click = 0.0; p.clickOffset = -3.0; p.phase = 90;
+        auto y = render (k, p, fs);
+        int first = 0; while (first < (int) y.size() && std::abs (y[(size_t) first]) < 0.05f) ++first;
+        check (std::abs (first / fs * 1000.0 - 3.0) < 0.5, "OFFSET -3 ms: runko alkaa 3 ms myöhemmin (ms)", first / fs * 1000.0);
+        Kick::Params q; q.clickType = Kick::cTick; q.click = 0.6; q.clickLen = 2; q.clickHz = 1500; q.tickDrop = 3; q.pitch = 0; q.tune = 50;
+        auto z = render (k, q, fs);
+        // ensimmäisen 1 ms:n nollakohtien tiheys: tikin sävel kHz-luokkaa
+        int zc = 0; for (int i = 1; i < (int) (0.001 * fs); ++i) if ((z[(size_t) i - 1] < 0) != (z[(size_t) i] < 0)) ++zc;
+        check (zc >= 6, "TICK: nopea sävel alussa (nollakohtia 1 ms:ssa)", zc);
+    }
     { // choke: 5 ms:ssa hiljaa
         Kick::Params p; p.decay = 2000;
         k.trigger (p, 1);

@@ -206,7 +206,8 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
   kova särö: hardstyle, gabber).
 - **Pitch**: kaksi pudotusta (Hz-lineaarinen eksponentti kuten 909:ssä) ja **FOLLOW**: sävel seuraa tasoa kuten
   kalvon jännitys, jolloin velocity muuttaa pudotusta luonnostaan. `snapHz` pyöristää tasavireiseen.
-- **Isku** (PULSE, NOISE, IMPULSE, BEATER), **knock** (iskettävä resonanssi), **sub-häntä**, särö rungolle ja
+- **Isku** (PULSE, NOISE, IMPULSE, BEATER, **TICK** = sävelletty putoava tikki kuten 2010-luvun klikkikerros;
+  `clickOffset` siirtää iskua rungon suhteen ±ms), **knock** (iskettävä resonanssi), **sub-häntä**, särö rungolle ja
   lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
 - Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
 
@@ -605,6 +606,7 @@ Yksi instanssi per ääni (polyfonisessa syntikassa).
 ## Muutokset 2.12.2026
 
 - Uusi `Kicks.h`: `kdrum::Kick`, kahdeksan bassorummun mallia (909 mitattu oikeasta), knock, sub, särö, rumble.
+- `Kick`: iskutyyppi TICK (`tickDrop`) ja `clickOffset`; runko ja isku omilla kelloillaan.
 
 ## Muutokset 1.12.2026 (myöhäisilta)
 

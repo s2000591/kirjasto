@@ -25,7 +25,7 @@ class Kick
 {
 public:
     enum Model { mSine = 0, m909, m808, mFm, mMembrane, mNes, mGb, mHard, mModelCount };
-    enum Click { cPulse = 0, cNoise, cImpulse, cBeater, cClickCount };
+    enum Click { cPulse = 0, cNoise, cImpulse, cBeater, cTick, cClickCount };
     enum Drive { dClean = 0, dSoft, dTube, dTape, dFold, dHard, dDriveCount };
     static const char* modelName (int m)
     {
@@ -34,7 +34,7 @@ public:
     }
     static const char* clickName (int c)
     {
-        static const char* n[] = { "PULSE", "NOISE", "IMPULSE", "BEATER" };
+        static const char* n[] = { "PULSE", "NOISE", "IMPULSE", "BEATER", "TICK" };
         return n[std::clamp (c, 0, cClickCount - 1)];
     }
     static const char* driveName (int d)
@@ -68,7 +68,9 @@ public:
         double curve = 0.0;        // -1 = nopea alku, 0 = eksponentti, +1 = pitää ja putoaa lopussa (punch)
         // isku
         int clickType = cPulse;
-        double click = 0.3, clickLen = 3.0, clickHz = 3000.0;   // taso, pituus (ms), suodin (Hz)
+        double click = 0.3, clickLen = 3.0, clickHz = 3000.0;   // taso, pituus (ms), suodin (Hz; TICK: loppusävel)
+        double tickDrop = 3.0;     // TICK: alkusävel näin monta oktaavia clickHz:n yläpuolella (2010-luvun "tik")
+        double clickOffset = 0.0;  // ms: + = isku rungon jälkeen, - = isku ennen runkoa (runko viivästyy)
         // knock: resonanssi, jota isketään iskun hetkellä (psy / goa: "nakutus")
         double knock = 0.0, knockHz = 180.0, knockDecay = 40.0;
         // sub-häntä: puhdas sini loppusävelessä omalla decaylla
@@ -173,6 +175,10 @@ public:
         if (p.model == mGb) buildGb (p.chipWave);
         // 909: runko alkaa vasta iskupulssin jälkeen (mitattu ~1,3 ms)
         bodyDelay = p.model == m909 ? 0.0013 : 0.0;
+        // OFFSET: isku myöhemmin (+) tai runko myöhemmin (-)
+        clickDelay = std::max (0.0, p.clickOffset * 0.001);
+        bodyDelay = std::max (bodyDelay, -p.clickOffset * 0.001);
+        tAbs = 0; nb = 0; knockFired = false; tickPh = 0;
         fade = 1; fadeStep = 0; quiet = 0;
         on = true;
     }
@@ -207,10 +213,10 @@ public:
         l *= fade; r *= fade;
         outL = (float) l; outR = (float) r;
         // valmis: verhot ohi ja hiljaista
-        if (t > endTime())
+        if (tAbs > endTime() + bodyDelay + clickDelay)
         {
             if (std::abs (l) + std::abs (r) < 2e-5) { if (++quiet > 1024) on = false; } else quiet = 0;
-            if (t > endTime() + 4.0) on = false;
+            if (tAbs > endTime() + 4.0) on = false;
         }
     }
 
@@ -285,10 +291,77 @@ private:
         }
     }
 
-    // yksi näyte kaksinkertaisella taajuudella
+    // yksi näyte kaksinkertaisella taajuudella: runko (oma kellonsa t, alkaa bodyDelayn jälkeen) + isku (tc)
     double sub2x()
     {
         const double dt = 1.0 / F;
+        double y = 0;
+        if (tAbs >= bodyDelay) { y = bodyPart(); t += dt; ++nb; }
+        const double tc = tAbs - clickDelay;
+        // --- knock (iskun mukana)
+        if (p.knock > 0.0005 && tc >= 0)
+        {
+            const double xin = ! knockFired ? kIn : 0.0;
+            knockFired = true;
+            const double kk = kc * k1 - kr * kr * k2 + xin;
+            k2 = k1; k1 = kk;
+            y += p.knock * kk;
+        }
+        // --- isku
+        if (p.click > 0.0005 && tc >= 0) y += p.click * clickSample (tc);
+        // --- lähdön särö
+        if (p.outDrive > 0.0005) y = shapeDrive (p.driveType == dClean ? dSoft : p.driveType, y * oGain) * oNorm;
+        tAbs += dt; ++n;
+        return y;
+    }
+
+    // isku omalla kellollaan tc (OFFSET siirtää iskua rungon suhteen)
+    double clickSample (double tc)
+    {
+            const double cl = std::max (0.0001, p.clickLen * 0.001);
+            double c = 0;
+            switch (p.clickType)
+            {
+                case cNoise:
+                    if (tc < cl * 3) c = clickSvf.tickBp (rng.bi()) * 2.5 * std::exp (-tc / (cl * 0.5));
+                    break;
+                case cImpulse:
+                    if (tc < cl && n >= nextImp)
+                    {
+                        c = (rng.uni() < 0.5 ? -1.0 : 1.0) * (1.0 - tc / cl) * 6.0;
+                        nextImp = n + 1 + (int) (rng.uni() * 0.0006 * F);
+                    }
+                    c = clickSvf.tickHp (c);
+                    break;
+                case cBeater:
+                    if (tc < cl * 4)
+                    {
+                        const double e = (1.0 - std::exp (-tc / 0.0003)) * std::exp (-tc / cl);
+                        c = clickSvf.tickLp (rng.bi()) * 3.0 * e;
+                    }
+                    break;
+                case cTick:
+                {
+                    // sävelletty tikki: sini, joka putoaa tickDrop oktaavia clickLen:n aikana
+                    if (tc < cl * 4)
+                    {
+                        const double fr = p.clickHz * std::pow (2.0, p.tickDrop * std::exp (-tc / (cl * 0.35)));
+                        tickPh += std::min (0.45 * F, fr) / F; tickPh -= std::floor (tickPh);
+                        const double e = (1.0 - std::exp (-tc / 0.00008)) * std::exp (-tc / (cl * 0.45));
+                        c = std::sin (2.0 * kPi * tickPh) * 1.4 * e;
+                    }
+                    break;
+                }
+                default:
+                    // 909:n tapainen pulssi: tasainen porras iskun pituuden ajan, reunat pyöristettyinä (alipäästö)
+                    if (tc < cl * 3) c = clickSvf.tickLp (tc < cl ? 1.0 : 0.0) * 0.6;
+                    break;
+            }
+            return c;
+    }
+
+    double bodyPart()
+    {
         const double env = ampEnv();
         // --- sävel
         const double f0 = fe * std::pow (2.0, p.pitch / 12.0), f2 = fe * std::pow (2.0, p.pitch2 / 12.0);
@@ -308,7 +381,6 @@ private:
             case m909:
             {
                 // kolmio -> muotoilu kohti siniä; pieni epäsymmetria (mitattu: H2 -28 dB, H3 -20 dB)
-                if (t < bodyDelay) { body = 0; break; }
                 const double x = tri (ph + 0.25);
                 const double s = std::sin (0.5 * kPi * x);
                 body = (1.0 - p.shape) * x + p.shape * s;
@@ -321,7 +393,7 @@ private:
                 // impulssi sin(w):n kokoisena -> vaste ~ r^n · sin((n+1)w), amplitudi 1
                 const double w = 2.0 * kPi * f / F;
                 const double r = std::exp (-6.9078 / (dec * F));
-                const double xin = n == 0 ? std::sin (w) : 0.0;
+                const double xin = nb == 0 ? std::sin (w) : 0.0;
                 const double y = 2.0 * r * std::cos (w) * y1 - r * r * y2 + xin;
                 y2 = y1; y1 = y;
                 body = y;
@@ -384,7 +456,7 @@ private:
                 break;
             }
         }
-        if (t >= bodyDelay) { ph += inc; ph -= std::floor (ph); }
+        ph += inc; ph -= std::floor (ph);
         if (p.bodyDrive > 0.0005 && p.driveType != dClean) body = shapeDrive (p.driveType, body * dGain) * dNorm;
         double y = useEnv ? body * env : body * std::min (1.0, t / att);
 
@@ -395,49 +467,6 @@ private:
             const double se = (1.0 - std::exp (-t / 0.004)) * std::exp (-6.9078 * t / std::max (0.02, p.subDecay * 0.001));
             y += p.sub * se * std::sin (2.0 * kPi * ps);
         }
-        // --- knock
-        if (p.knock > 0.0005)
-        {
-            const double xin = n == 0 ? kIn : 0.0;
-            const double kk = kc * k1 - kr * kr * k2 + xin;
-            k2 = k1; k1 = kk;
-            y += p.knock * kk;
-        }
-        // --- isku
-        if (p.click > 0.0005)
-        {
-            const double cl = std::max (0.0001, p.clickLen * 0.001);
-            double c = 0;
-            switch (p.clickType)
-            {
-                case cNoise:
-                    if (t < cl * 3) c = clickSvf.tickBp (rng.bi()) * 2.5 * std::exp (-t / (cl * 0.5));
-                    break;
-                case cImpulse:
-                    if (t < cl && n >= nextImp)
-                    {
-                        c = (rng.uni() < 0.5 ? -1.0 : 1.0) * (1.0 - t / cl) * 6.0;
-                        nextImp = n + 1 + (int) (rng.uni() * 0.0006 * F);
-                    }
-                    c = clickSvf.tickHp (c);
-                    break;
-                case cBeater:
-                    if (t < cl * 4)
-                    {
-                        const double e = (1.0 - std::exp (-t / 0.0003)) * std::exp (-t / cl);
-                        c = clickSvf.tickLp (rng.bi()) * 3.0 * e;
-                    }
-                    break;
-                default:
-                    // 909:n tapainen pulssi: tasainen porras iskun pituuden ajan, reunat pyöristettyinä (alipäästö)
-                    if (t < cl * 3) c = clickSvf.tickLp (t < cl ? 1.0 : 0.0) * 0.6;
-                    break;
-            }
-            y += p.click * c;
-        }
-        // --- lähdön särö
-        if (p.outDrive > 0.0005) y = shapeDrive (p.driveType == dClean ? dSoft : p.driveType, y * oGain) * oNorm;
-        t += dt; ++n;
         return y;
     }
 
@@ -448,7 +477,9 @@ private:
     double fe = 50, t = 0, ph = 0, pm = 0, ps = 0, phPort = 0;
     double phk[6] {};
     long n = 0, nextImp = 0;
-    double bodyDelay = 0, asym = 0.09;
+    double bodyDelay = 0, clickDelay = 0, tAbs = 0, tickPh = 0, asym = 0.09;
+    long nb = 0;
+    bool knockFired = false;
     double dec = 0.4, att = 0.0003, hold = 0, kexp = 1;
     double y1 = 0, y2 = 0, k1 = 0, k2 = 0, kr = 0.99, kc = 0, kIn = 0;
     double dGain = 1, oGain = 1, dNorm = 1, oNorm = 1;
