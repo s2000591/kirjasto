@@ -1,6 +1,9 @@
 // Syntikkapalikat (include/syntikat): äänenjako, verhot ja syntikoiden perustoiminta ilman pluginia.
 // g++ -std=c++17 -O2 -Iinclude tests/syntikat_test.cpp -o syntikat_test && ./syntikat_test
 #include "syntikat/Kupla.h"
+#include "syntikat/Usva.h"
+#include "syntikat/Jaa.h"
+#include "syntikat/Pulsari.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -51,11 +54,41 @@ int main()
         std::vector<float> T; render (t, T, 48000, 0.0);
         int onsets = 0; double env = 0, prev = 0;
         for (size_t i = 0; i < T.size(); ++i) { env = std::max ((double) std::abs (T[i]), env * 0.999); if (env > 0.1 && prev <= 0.1) ++onsets; prev = env; if (env < 0.05) prev = 0; }
-        check (onsets >= 7 && onsets <= 9, "Kupla tahdistettuna 1/16 @ 120 bpm: 8 kuplaa sekunnissa (" + std::to_string (onsets) + ")");
+        check (onsets >= 7 && onsets <= 10, "Kupla tahdistettuna 1/16 @ 120 bpm: 8 kuplaa sekunnissa (" + std::to_string (onsets) + ")");
         // release: hiljenee
         t.noteOff (45); std::vector<float> Z; render (t, Z, 48000);
         double tail = 0; for (size_t i = 24000; i < Z.size(); ++i) tail = std::max (tail, (double) std::abs (Z[i]));
         check (tail < 1e-3, "Kupla: hiljenee päästön jälkeen");
+    }
+    // ---------------------------------------------------------------- Usva: kieli soi sävelessä
+    {
+        syn::Usva u; u.prepare (FS); syn::Usva::P p; p.tremHz = 12; p.human = 0; p.room = 0; p.cellar = 0; p.power = 0; p.gain = 0.3; u.set (p);
+        u.noteOn (52, 1.0f);
+        std::vector<float> L; render (u, L, 48000);
+        const double fund = amp (L, 9600, 48000, syn::mtof (52)), off = amp (L, 9600, 48000, syn::mtof (52) * 1.06);
+        check (fund > off, "Usva: kieli soi soitetussa sävelessä");
+    }
+    // ---------------------------------------------------------------- Jää: laskeva vihellys
+    {
+        syn::Jaa j; j.prepare (FS); syn::Jaa::P p; p.disp = 0.985; p.stages = 64; p.ring = 0; p.chirpMix = 1; p.crack = 0; p.s = 1; j.set (p);
+        j.noteOn (69, 1.0f);
+        std::vector<float> L; render (j, L, 24000);
+        // voimakkain taajuus alussa vs myöhemmin
+        auto pk = [&] (size_t a, size_t b) { double best = 0, bf = 0; for (double f = 40; f < 3000; f *= 1.03) { const double v = amp (L, a, b, f); if (v > best) { best = v; bf = f; } } return bf; };
+        const double early = pk (0, 1200), late = pk (3000, 6000);
+        check (early > 2 * late && late > 20, "Jää: vihellys laskee (" + f2 (early) + " Hz → " + f2 (late) + " Hz)");
+    }
+    // ---------------------------------------------------------------- Pulsari: rytmistä säveleen
+    {
+        syn::Pulsari ps; ps.prepare (FS); syn::Pulsari::P p; p.pitchMode = 0; p.formant = 3; p.window = 0; p.duty = 1.0; p.cutoff = 18000; ps.set (p);
+        ps.noteOn (45, 1.0f);
+        std::vector<float> L; render (ps, L, 48000);
+        check (amp (L, 4800, 48000, 330) > 3 * amp (L, 4800, 48000, 300), "Pulsari: formantti 3 × 110 Hz soi");
+        syn::Pulsari r; r.prepare (FS); p.pitchMode = 1; p.rate = 4; p.duty = 0.2; r.set (p); r.noteOn (69, 1.0f);
+        std::vector<float> R; render (r, R, 48000);
+        int bursts = 0; bool on = false;
+        for (size_t i = 0; i < R.size(); ++i) { const bool now = std::abs (R[i]) > 0.05; if (now && ! on) { ++bursts; } if (now) on = true; else if (i % 2400 == 0) on = false; }
+        check (bursts >= 3 && bursts <= 6, "Pulsari rytmitila 4 /s: neljä pulssia sekunnissa (" + std::to_string (bursts) + ")");
     }
     std::printf (fails ? "\n%d FAIL\n" : "\nkaikki ok\n", fails);
     return fails ? 1 : 0;

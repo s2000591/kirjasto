@@ -83,7 +83,7 @@ private:
         Rng rng { 17 };
         bool gate = false;
 
-        void prepare (double s) { fs = s; env.prepare (fs); rng.seedWith ((uint32_t) (size_t) this); }
+        void prepare (double s) { fs = s; env.prepare (fs); static uint32_t seedCounter = 1; rng.seedWith (seedCounter++); }
         void reset() { env.kill(); for (auto& x : b) x.on = false; for (auto& f : flt) f.reset(); note = -1; }
         bool active() const { return env.active(); }
         void update() { const auto& p = owner->p; env.set (p.a, p.d, p.s, p.r); }

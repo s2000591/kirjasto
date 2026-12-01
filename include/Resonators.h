@@ -29,6 +29,8 @@ public:
         fs = fs_; buf.assign ((size_t) maxLen + 4, 0.0); pos = 0; lp = 0; ap = 0; apIn = 0;
     }
     void clear() { std::fill (buf.begin(), buf.end(), 0.0); lp = 0; ap = 0; apIn = 0; }
+    // vaimentaa soivaa kieltä (esim. plektra koskettaa ennen uutta näppäystä)
+    void scale (double g) { for (int i = 0; i <= len + 2 && i < (int) buf.size(); ++i) { int k = pos - i; if (k < 0) k += (int) buf.size(); buf[(size_t) k] *= g; } lp *= g; ap *= g; apIn *= g; }
 
     // f = taajuus, g = silmukan vahvistus, d = vaimennus (yksinapainen alipäästö: y = (1-d) x + d y1)
     void tuneTo (double f, double g, double d)
