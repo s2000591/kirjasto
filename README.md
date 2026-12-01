@@ -488,6 +488,10 @@ Jokaisella syntikalla on `P`-rakenne (parametrit), `set(P)`, `noteOn/noteOff/all
 | `syn::Myrsky` | Tuuli (viheltävä kohina), sade (pisarat → arpeggio) ja ukkonen (jyrinä + basso), Sää ↔ Soitin -morph |
 | `syn::Voimala` | Muuntajan hurina sävelessä (kuorma), valokaari, releet tahtiin ja Geiger |
 | `syn::KolmeKappalettaSyna` | Kolme painovoimalla toisiaan kiertävää oskillaattoria: etäisyydet = FM, paikat = panorointi |
+| `syn::Sauna` | Löyly (kohinapyyhkäisy säveleen + kivien sihinä), lauteiden kitkanarina sävelessä, vihta (lehtien läpsäykset), kiuas, lämpötila |
+| `syn::Lumi` | Askel = kiteiden murtumien parvi (kantapää, rulla, varvas), pakkasen narina sävelessä, kävely vapaasti tai tahtiin |
+| `syn::Ruoste` | Vanheneva vähentävä syntikka: kuluma kasvaa nuoteista (vire ajelehtii, suodin takertelee, kontaktit rätisevät), tallennettava, huolto |
+| `syn::Sanelukone` | Äänittää tulosta muutaman sekunnin ja soittaa sitä koskettimilta varispeedinä kuluneelta nauhalta (wow, flutter, kuluminen, kohina, saturaatio) |
 | `syn::Morse` | Teksti (UTF-8, myös Ä Ö Å) morsena nuotin korkeudella, yksikkö wpm:stä tai tahdista, sirkutus, kohina, häipyminen |
 
 ## Käyttö
