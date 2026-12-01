@@ -4,6 +4,8 @@
 #include "syntikat/Usva.h"
 #include "syntikat/Jaa.h"
 #include "syntikat/Pulsari.h"
+#include "syntikat/Skanneri.h"
+#include "syntikat/Putki.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -89,6 +91,21 @@ int main()
         int bursts = 0; bool on = false;
         for (size_t i = 0; i < R.size(); ++i) { const bool now = std::abs (R[i]) > 0.05; if (now && ! on) { ++bursts; } if (now) on = true; else if (i % 2400 == 0) on = false; }
         check (bursts >= 3 && bursts <= 6, "Pulsari rytmitila 4 /s: neljä pulssia sekunnissa (" + std::to_string (bursts) + ")");
+    }
+    // ---------------------------------------------------------------- Putki ja Skanneri: vire
+    {
+        auto peak = [&] (const std::vector<float>& x, double lo, double hi) { double best = 0, bf = 0; for (double f = lo; f < hi; f *= 1.002) { const double v = amp (x, 24000, 48000, f); if (v > best) { best = v; bf = f; } } return bf; };
+        for (int m = 0; m < 2; ++m)
+            for (int n : { 45, 69, 93 })
+            {
+                syn::Putki pt; pt.prepare (FS); syn::Putki::P p; p.mode = m; p.vibDepth = 0; p.noise = 0.05; pt.set (p); pt.noteOn (n, 1.0f);
+                std::vector<float> L; render (pt, L, 48000);
+                const double f = peak (L, 30, 4000), cents = 1200 * std::log2 (f / syn::mtof (n));
+                check (std::abs (cents) < 15, std::string (m ? "Ruoko" : "Huilu") + " sävel " + std::to_string (n) + ": " + f2 (cents) + " senttiä");
+            }
+        syn::Skanneri sk; sk.prepare (FS); syn::Skanneri::P p; sk.set (p); sk.noteOn (57, 1.0f);
+        std::vector<float> L; render (sk, L, 48000);
+        check (amp (L, 24000, 48000, 220) > 3 * amp (L, 24000, 48000, 233), "Skanneri: lukupää soi sävelessä");
     }
     std::printf (fails ? "\n%d FAIL\n" : "\nkaikki ok\n", fails);
     return fails ? 1 : 0;

@@ -480,6 +480,8 @@ Jokaisella syntikalla on `P`-rakenne (parametrit), `set(P)`, `noteOn/noteOff/all
 | `syn::Kupla` | Fysikaalinen kuplamalli (Minnaert, van den Doel): kuplavirta nuottia kohti, sävel nousee pintaa kohti. Sävel-tila (pulputtava goa-basso, tempoon tahdistettu), Luonnollinen (kiehuva kattila), Pisara. Runko, resonoiva alipäästö ja särö |
 | `syn::Usva` | Tremolokitaraseinä: tuplatut KsString-kielet (+ kvintti ja oktaavi) tremolona (Hz tai tahti), plektra vaimentaa ja raapaisee, HM-2-särö, vahvistimen EQ ja kaappi, FDN-halli, Kellari (kaista, kohina, huojunta, puristus) |
 | `syn::Jaa` | Dispersiivinen jää: heräte (napsahdus/halkeama) → venytettyjen allpassien ketju (laskeva tai nouseva vihellys) → säveleen viritetty silmukka (ketjun vaiheviive vähennetty). Toisto tekee zapeja |
+| `syn::Skanneri` | Scanned synthesis: 64 massan jousiketju (rengas tai päät kiinni), fysiikka ohjausnopeudella, lukupää säveltaajuudella (polut: suora, edestakainen, hyppivä, satunnainen), tönäisyt (vasara, sini, kohina, näppäys, kaksi vasaraa), jatkuva tönäisy / modulaatiopyörä |
+| `syn::Putki` | Puhaltimet: Huilu ja Ruoko (suljetun putken silmukka, ruoko-/suihkutaulukko, ylipuhallus sekoittaa rekisterihanan: oktaavi tai duodesimi ja moniäänet), Didgeridoo (huulten Rosenberg-surina, viritetty putki, kaksi formanttia vokaalille ja wow-liikkeelle) |
 | `syn::Pulsari` | Pulsarisynteesi: sävel- tai rytmitila, formantti, pulsaretin aalto ja ikkuna, pudotus (potku → basso), 8 askeleen maski ja todennäköisyys |
 
 ## Käyttö
