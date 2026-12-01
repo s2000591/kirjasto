@@ -32,6 +32,8 @@ public:
         double a = 0.001, d = 0.4, s = 0.8, r = 0.2;
         double volDb = -6, bendRange = 2, glide = 0;
         bool mono = false;
+        bool pultsari = false;      // Pultsari-tila: pulsari, joka on ollut liian pitkään baarissa
+        double promille = 0.5;      // kuinka pahasti (0..1)
     };
 
     void prepare (double sampleRate)
@@ -72,7 +74,7 @@ private:
         double fs = 48000, f0 = 110, fT = 110, vel = 1, ph = 1.0, fph = 0, t = 0, lastSlot = -1;
         int step = 0;
         bool sounding = false, gate = false;
-        double noiseHold = 0;
+        double noiseHold = 0, wob = 0, wobT = 0, stagger = 0, startCents = 0, hic = 1.0;
         Adsr env;
         kfx::Svf flt;
         Rng rng { 9 };
@@ -90,6 +92,7 @@ private:
             env.gate (true, ! legato);
             gate = true;
             if (! legato) { ph = 1.0; t = 0; step = 0; lastSlot = -1; }
+            startCents = (p.pultsari ? std::clamp (p.promille, 0.0, 1.0) : 0.0) * 90.0 * rng.bi();
         }
         void release() { env.gate (false); gate = false; }
 
@@ -99,7 +102,17 @@ private:
             const double e = env.tick();
             if (p.glide > 0.0005) f0 += (fT - f0) * (1.0 - std::exp (-1.0 / (p.glide * fs)));
             t += 1.0 / fs;
-            const double bendMul = std::pow (2.0, owner->bend / 12.0);
+            double bendMul = std::pow (2.0, owner->bend / 12.0);
+            // Pultsari: sammaltava vire (lähtee ohi, liukuu laiskasti kohdalleen, lipsuu alas ja huojuu)
+            const double pr = p.pultsari ? std::clamp (p.promille, 0.0, 1.0) : 0.0;
+            if (pr > 0)
+            {
+                wob += (wobT - wob) * (1.0 / (0.25 * fs));
+                if (rng.uni() < 2.0 / fs) wobT = rng.bi();
+                const double cents = startCents * std::exp (-t / 0.35) - pr * 40.0 * std::min (1.0, t / 4.0) + pr * 30.0 * wob;
+                bendMul *= std::pow (2.0, cents / 1200.0);
+                stagger += 0.0003 * (rng.bi() - stagger);
+            }
             const double dropMul = p.drop > 0 ? std::pow (2.0, p.drop * std::exp (-t / std::max (0.001, p.dropTime))) : 1.0;
             double fp, ff;
             if (p.pitchMode == 0) { fp = f0 * bendMul * dropMul; ff = fp * std::max (1.0, p.formant); }
@@ -109,13 +122,15 @@ private:
             bool newPulse = false;
             if (p.pitchMode == 1 && p.syncBeats > 0 && owner->curPpq >= 0)
             {
-                const double slot = std::floor (owner->curPpq / p.syncBeats);
+                // kotimatka: harhailee tahdista pois ja löytää välillä takaisin
+                const double q = owner->curPpq / p.syncBeats + pr * 0.35 * wob;
+                const double slot = std::floor (q);
                 if (slot != lastSlot) { lastSlot = slot; newPulse = true; }
-                ph = std::fmod (owner->curPpq / p.syncBeats, 1.0);
+                ph = q - std::floor (q);
             }
             else
             {
-                ph += fp / fs;
+                ph += fp / fs * (1.0 + (p.pitchMode == 1 ? pr * 6.0 * stagger : 0.0));   // hoipertelu
                 if (ph >= 1.0) { ph -= std::floor (ph); newPulse = true; }
             }
             if (newPulse)
@@ -124,6 +139,12 @@ private:
                 ++step;
                 sounding = maskOn && rng.uni() < p.chance;
                 fph = 0;
+                hic = 1.0;
+                if (pr > 0)
+                {
+                    if (rng.uni() < pr * 0.2) sounding = false;          // kompastus: pulssi jää tulematta
+                    if (rng.uni() < pr * 0.04) hic = 2.0;                // hikka: oktaavin hyppy ylös
+                }
             }
             // pulsaretti: kesto = duty × jakso, sisällä ff-taajuinen aalto
             const double duty = std::clamp (p.duty, 0.02, 1.0);
@@ -131,7 +152,7 @@ private:
             if (sounding && ph < duty)
             {
                 const double u = ph / duty;               // 0..1 pulsaretin sisällä
-                fph += ff / fs;
+                fph += ff * hic / fs;
                 const double fp1 = fph - std::floor (fph);
                 double w;
                 switch (p.wave)
@@ -157,7 +178,7 @@ private:
             double bp, hp;
             y = flt.tick (y, bp, hp);
             if (p.drive > 0) y = std::tanh (y * (1.0 + 8.0 * p.drive)) / (1.0 + 2.0 * p.drive);
-            y *= e * vel * 0.7;
+            y *= e * vel * 0.7 * (hic > 1.5 ? 1.4 : 1.0);
             l += (float) y; r += (float) y;
         }
     };

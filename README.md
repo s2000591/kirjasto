@@ -482,7 +482,13 @@ Jokaisella syntikalla on `P`-rakenne (parametrit), `set(P)`, `noteOn/noteOff/all
 | `syn::Jaa` | Dispersiivinen jää: heräte (napsahdus/halkeama) → venytettyjen allpassien ketju (laskeva tai nouseva vihellys) → säveleen viritetty silmukka (ketjun vaiheviive vähennetty). Toisto tekee zapeja |
 | `syn::Skanneri` | Scanned synthesis: 64 massan jousiketju (rengas tai päät kiinni), fysiikka ohjausnopeudella, lukupää säveltaajuudella (polut: suora, edestakainen, hyppivä, satunnainen), tönäisyt (vasara, sini, kohina, näppäys, kaksi vasaraa), jatkuva tönäisy / modulaatiopyörä |
 | `syn::Putki` | Puhaltimet: Huilu ja Ruoko (suljetun putken silmukka, ruoko-/suihkutaulukko, ylipuhallus sekoittaa rekisterihanan: oktaavi tai duodesimi ja moniäänet), Didgeridoo (huulten Rosenberg-surina, viritetty putki, kaksi formanttia vokaalille ja wow-liikkeelle) |
-| `syn::Pulsari` | Pulsarisynteesi: sävel- tai rytmitila, formantti, pulsaretin aalto ja ikkuna, pudotus (potku → basso), 8 askeleen maski ja todennäköisyys |
+| `syn::Pulsari` | Pulsarisynteesi: sävel- tai rytmitila, formantti, pulsaretin aalto ja ikkuna, pudotus (potku → basso), 8 askeleen maski ja todennäköisyys. **Pultsari**-tila (Promillet): sammaltava vire, hoipertelu, kompastuvat pulssit, hikka ja tahdista harhaileva kotimatka |
+| `syn::Mannerlaatta` | Drooni geologisella aikaskaalalla: 40 osasävelen arvokohinamaisema (vuoristot, eroosio, venytys, ajelehdinta), maanjäristykset, minuuttien liu'ut |
+| `syn::Korva` | Korvassa syntyvät äänet: erotussävel (kaksi korkeaa siniä), binauraalinen huojunta ja Shepard-äänet (saumaton loputon liuku) |
+| `syn::Myrsky` | Tuuli (viheltävä kohina), sade (pisarat → arpeggio) ja ukkonen (jyrinä + basso), Sää ↔ Soitin -morph |
+| `syn::Voimala` | Muuntajan hurina sävelessä (kuorma), valokaari, releet tahtiin ja Geiger |
+| `syn::KolmeKappalettaSyna` | Kolme painovoimalla toisiaan kiertävää oskillaattoria: etäisyydet = FM, paikat = panorointi |
+| `syn::Morse` | Teksti (UTF-8, myös Ä Ö Å) morsena nuotin korkeudella, yksikkö wpm:stä tai tahdista, sirkutus, kohina, häipyminen |
 
 ## Käyttö
 
