@@ -516,6 +516,7 @@ Jokaisella syntikalla on `P`-rakenne (parametrit), `set(P)`, `noteOn/noteOff/all
 | `syn::Lumi` | Askel = kiteiden murtumien parvi (kantapää, rulla, varvas), pakkasen narina sävelessä, kävely vapaasti tai tahtiin |
 | `syn::Ruoste` | Vanheneva vähentävä syntikka: kuluma kasvaa nuoteista (vire ajelehtii, suodin takertelee, kontaktit rätisevät), tallennettava, huolto |
 | `syn::Sanelukone` | Äänittää tulosta muutaman sekunnin ja soittaa sitä koskettimilta varispeedinä kuluneelta nauhalta (wow, flutter, kuluminen, kohina, saturaatio) |
+| `syn::Puhe`, `syn::Puhuja1`, `syn::Puhuja` | Suomenkielinen formanttipuhe (kirjain → foneemi, pitkät äänteet, ng/nk, numerot suomeksi), Rosenbergin glottispulssi, Klattin kaskadiformantit, kitkaäänteet ja klusiilit. Puhuja laulaa tekstin sävelellä; Numeroasema-tila lukee viiden numeron ryhmiä tunnusmelodian, radiokelin ja häirintälähettimen kanssa. Kokeellinen |
 | `syn::Morse` | Teksti (UTF-8, myös Ä Ö Å) morsena nuotin korkeudella, yksikkö wpm:stä tai tahdista, sirkutus, kohina, häipyminen |
 
 ## Käyttö
