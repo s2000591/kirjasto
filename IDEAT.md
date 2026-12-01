@@ -41,6 +41,8 @@ Kun idea toteutuu, siirrä se README:hen ja poista täältä.
   kuiskaukseksi (Avaruusradion sukulainen).
 - **Ulvonta**: simuloitu mikrofonin ja kaiuttimen kierto. Mikä tahansa ääni alkaa kiertää, ja kierto
   viritetään säveleen (etäisyys = sävel).
+  **HUOM: tätä ei missään nimessä saa toteuttaa eikä käyttää ideana muuallakaan.** Kirjattu vain, jottei sitä
+  ehdoteta uudestaan.
 - **Modeemi**: ääni koodataan modeemin piipitykseksi (FSK) ja puretaan takaisin. Linjan laatu -nuppi lisää
   virheitä, jolloin purettu ääni hajoaa palasiksi.
 - **Kiertorata**: äänilähde kiertää kuulijaa ellipsiradalla. Nopeus tekee Dopplerin, etäisyys tason ja sävyn.
