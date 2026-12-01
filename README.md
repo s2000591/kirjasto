@@ -194,6 +194,22 @@ Alun perin Pum-rumpusyntikasta. Ei JUCEa.
 | `DelayLine` | lyhyt viivelinja (kampa, Haas, viivekompensointi) |
 | `Rng` | toistettava xorshift-satunnaisluku |
 
+### Bassorummut (`Kicks.h`, `kdrum::Kick`)
+
+Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× ylinäytteistettynä.
+
+- **Mallit**: SINE, **909** (kolmio → muotoilu, mitattu Rob Royn 909-sarjasta: loppusävel ~49,4 Hz, alku ~270 Hz,
+  TUNE-nuppi muuttaa vain pudotuksen aikavakiota 8–30 ms, DECAY-nuppi 80–635 ms; harmoniset H2 −28, H3 −20 dB,
+  runko alkaa ~1,3 ms:n iskupulssin jälkeen; `tr909PitchTime()`, `tr909Decay()`), **808** (bridged-T: resonaattori,
+  jota isketään), FM, **MEMBRANE** (ympyräkalvon moodit, aukollisen kalvon boom), **NES** (kolmiokanava, taajuus
+  jaksorekisterin portain: `nesHz`), **GB** (aaltokanava, 4-bittiset taulukot, `gbHz`), **HARD** (polyBLEP-saha,
+  kova särö: hardstyle, gabber).
+- **Pitch**: kaksi pudotusta (Hz-lineaarinen eksponentti kuten 909:ssä) ja **FOLLOW**: sävel seuraa tasoa kuten
+  kalvon jännitys, jolloin velocity muuttaa pudotusta luonnostaan. `snapHz` pyöristää tasavireiseen.
+- **Isku** (PULSE, NOISE, IMPULSE, BEATER), **knock** (iskettävä resonanssi), **sub-häntä**, särö rungolle ja
+  lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
+- Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
+
 ### 909-symbaalit ilman näytteitä (`kdrum::RomCymbal`)
 
 TR-909:n hatit, crash ja ride ovat 6-bittisiä näytteitä oikeista symbaaleista, minkä takia useimmat
@@ -585,6 +601,10 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 2.12.2026
+
+- Uusi `Kicks.h`: `kdrum::Kick`, kahdeksan bassorummun mallia (909 mitattu oikeasta), knock, sub, särö, rumble.
 
 ## Muutokset 1.12.2026 (myöhäisilta)
 
