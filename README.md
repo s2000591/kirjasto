@@ -232,6 +232,10 @@ hh.trigger (velocity);           // suljettu hatti: avoin.choke()
 float y = hh.tick();
 ```
 
+Reaaliaikainen käyttö: `RomCymbal::resolved (type)` antaa muodon, jossa tyypin oletukset ovat näkyvinä arvoina
+(syntikan säätimiin). Rakenna ROM taustasäikeessä toiseen `RomCymbal`-olioon ja kopioi soittimeen
+`copyRomFrom()`-kutsulla; `reserveRom()` varaa tilan etukäteen, jolloin kopiointi ei varaa muistia äänisäikeessä.
+
 Muodon säätimet (kaikki `-1` = tyypin oletus):
 
 | Säädin | Mitä |

@@ -75,6 +75,17 @@ int main()
             std::snprintf (b, sizeof b, "%s: äärellinen, soi enintään ROMin pituuden (s)", RomCymbal::typeName (ty));
             check (fin && last / fs <= c.romSeconds() + 0.01, b, last / fs);
         }
+        // resolved() = samat oletukset näkyvinä arvoina; copyRomFrom soittaa saman ROMin varatussa tilassa
+        for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
+        {
+            RomCymbal a, b, p; a.prepare (fs); b.prepare (fs); p.prepare (fs);
+            a.build (RomCymbal::defaults (ty)); p.build (RomCymbal::resolved (ty));
+            b.reserveRom (48000); b.copyRomFrom (p);
+            a.setDecay (0.5); b.setDecay (0.5); a.trigger (1.0f); b.trigger (1.0f);
+            double d = 0; for (int i = 0; i < 4000; ++i) d = std::max (d, (double) std::abs (a.tick() - b.tick()));
+            char bb[120]; std::snprintf (bb, sizeof bb, "%s: resolved + copyRomFrom = oletus (suurin ero)", RomCymbal::typeName (ty));
+            check (d < 1e-6, bb, d);
+        }
         // peilikuvat: suljetun hatin ROM-taajuus 30,31 kHz -> 13 kHz:n sisältö peilautuu 17,31 kHz:iin
         RomCymbal c; c.prepare (fs);
         auto sh = RomCymbal::defaults (RomCymbal::tOpen); c.build (sh); c.setDecay (2.0); c.trigger (1.0f);

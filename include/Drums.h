@@ -525,6 +525,28 @@ public:
     const std::vector<float>& romData() const { return rom; }
     double romRate() const { return rate; }
 
+    // Muoto, jossa tyypin oletukset (-1) on täytetty näkyviin arvoihin (syntetisaattorin säätimille).
+    // tone, tilt ja darken ovat lisäyksiä tyypin omaan arvoon, joten ne jäävät nollaan.
+    static Shape resolved (int type)
+    {
+        const Prof& P = prof (type);
+        Shape s; s.type = type;
+        s.metal = P.metal; s.coreDecay = P.decay; s.romLen = P.len; s.romRate = P.rate;
+        s.hit = P.hit; s.bloom = P.bloom; s.swing = P.swing; s.fmShare = P.fm; s.attack = P.attack;
+        s.click = P.click; s.modes = P.modes; s.shimmer = P.shimmer; s.bell = P.bell;
+        return s;
+    }
+    // Reaaliaikakäyttö: rakenna ROM muualla (toinen RomCymbal) ja kopioi soittimeen ilman varausta,
+    // kun tila on varattu etukäteen (reserveRom). build() on liian raskas äänisäikeelle (4–30 ms).
+    void reserveRom (size_t samples) { rom.reserve (samples); }
+    void copyRomFrom (const RomCymbal& o)
+    {
+        playing = false;
+        rom.assign (o.rom.begin(), o.rom.end());
+        shape = o.shape; rate = o.rate;
+        step = rate / (8.0 * fs);
+    }
+
     float tick()
     {
         // 8 alinäytettä: ROM-indeksi pyöristetään alas (nollannen kertaluvun pito)
