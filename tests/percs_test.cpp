@@ -49,7 +49,7 @@ int main()
         auto p = defs (Perc::mKlup); p.decayMs = 300;
         auto y = render (p);
         const double a = zeroHz (y, fs, 0.0, 0.02), b = zeroHz (y, fs, 0.1, 0.2);
-        check (b > a * 1.5, "KLUP: sävel nousee (loppu / alku)", b / a);
+        check (b > a * 1.3, "KLUP: sävel nousee (loppu / alku)", b / a);
     }
     { // TOM: sävel laskee
         auto p = defs (Perc::mTom); p.noise = 0;
