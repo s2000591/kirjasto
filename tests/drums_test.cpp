@@ -72,6 +72,24 @@ int main()
         const double on = peakAt (1.0), off = peakAt (0.0);
         check (on > off + 6.0, "avoin hatti: kiinteä osasävel 5,02 kHz erottuu taustasta (dB enemmän kuin ilman)", on - off);
     }
+    { // avoin hatti: ROMin loivennus (romFlat) ei muuta vaimenemista, koska soitto palauttaa verhon
+        auto lateDb = [&] (double flat)
+        {
+            RomCymbal c; c.prepare (fs);
+            auto sh = RomCymbal::defaults (RomCymbal::tOpen); sh.romFlat = flat;
+            c.build (sh); c.setDecay (10.0); c.trigger (1.0f);
+            double e1 = 0, e2 = 0;
+            for (int i = 0; i < (int) (0.45 * fs); ++i)
+            {
+                const double v = c.tick();
+                if (i >= (int) (0.05 * fs) && i < (int) (0.15 * fs)) e1 += v * v;
+                if (i >= (int) (0.35 * fs)) e2 += v * v;
+            }
+            return 10.0 * std::log10 (e2 / e1);
+        };
+        const double d0 = lateDb (0.0), d1 = lateDb (40.0);
+        check (std::abs (d0 - d1) < 2.0, "avoin hatti: ROMin loivennus säilyttää vaimenemisen (dB ero)", d0 - d1);
+    }
     { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
         for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
         {

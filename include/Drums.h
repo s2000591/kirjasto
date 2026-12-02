@@ -310,10 +310,12 @@ public:
         int modes = -1;           // moodien määrä (-1 = tyypin oletus): vähemmän = helisevämpi, enemmän = sihisevämpi
         double shimmer = -1.0;    // moodien nopea huojunta (taajuus ja taso): elävä, sihisevä pinta (-1 = oletus)
         double bell = -1.0;       // kellon iskuosat (ride) 0..1 (-1 = oletus)
-        double splash = -1.0;     // alun roiske: koko ydin alkaa näin paljon voimakkaampana (kerroin 0..2) ja laskee
-                                  // splashTime-ajassa runkoon: kaksivaiheinen vaimeneminen (-1 = tyypin oletus)
+        double splash = -1.0;     // alun roiske: diskantti on iskun jälkeen hetken (splashTime) rungon käyrän yläpuolella
+                                  // (kerroin 0..2; -1 = tyypin oletus)
         double partials = -1.0;   // avoimen hatin mitatut kiinteät osasävelet 0..2 (1 = mitattu taso, 0 = pois; -1 = oletus)
-        double density = -9.0;    // moodien tiheyden eksponentti (tiheys ~ f^density): -1 = log-tasainen, 0 = tasan
+        double density = -9.0;
+        double romFlat = -1.0;    // dB/s: ROMiin tallennetaan näin paljon hitaammin vaimeneva ääni, ja soitto palauttaa
+                                  // vaimenemisen (909: verho tehdään DA-muuntimen jälkeen, joten häntä ei rakeistu) (-1 = oletus)    // moodien tiheyden eksponentti (tiheys ~ f^density): -1 = log-tasainen, 0 = tasan
                                   // hertseittäin, yli 0 = yläpää tiheämpi ja alapää harvempi (-9 = tyypin oletus)
         uint32_t seed = 909;
         double eq[18] {};         // lisäys profiiliin (dB) kolmasosaoktaaveittain 400 Hz … 15 kHz
@@ -546,14 +548,26 @@ public:
                 }
             }
         }
-        // --- roiske: mitattu avoimesta hatista: ensimmäiset ~100 ms vaimenevat nopeammin (~100 dB/s) kuin runko (~72 dB/s)
+        // --- roiske: mitattu avoimesta hatista: diskantti (yli ~8 kHz) on ensimmäiset ~40 ms noin 4 dB rungon
+        //     vaimenemiskäyrän yläpuolella ja putoaa sitten nopeasti sille. Koko kaista on samalla jaksolla ~2 dB
+        //     koholla, mutta vasta ~10 ms:n jälkeen (iskun jälkeen taso ei laske heti vaan pysyy hetken tasaisena).
+        //     Tasanne eikä eksponentti: g(t) = 1 / (1 + (t/T)^6); diskantti 2-napaisella ylipäästöllä (8 kHz).
         {
             const double sp = sh.splash >= 0 ? std::clamp (sh.splash, 0.0, 2.0) : P.splash;
             if (sp > 0)
             {
-                const double rr = std::exp (-1.0 / (std::max (0.005, P.splashTime) * rate));
-                double e = sp;
-                for (int i = 0; i < n && e > 1e-4; ++i) { x[(size_t) i] *= 1.0 + e; e *= rr; }
+                const double T = std::max (0.005, P.splashTime) * rate, R = 0.016 * rate;
+                const double g = std::tan (kPi * std::min (8000.0, 0.45 * rate) / rate), k = 1.0 / 0.7;
+                const double a1 = 1.0 / (1.0 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                double s1 = 0, s2 = 0;
+                const int m = std::min (n, (int) (3.0 * T));
+                for (int i = 0; i < m; ++i)
+                {
+                    const double u = i / T, u2 = u * u, pl = 1.0 / (1.0 + u2 * u2 * u2), ur = i / R;
+                    const double v0 = x[(size_t) i], v3 = v0 - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+                    s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
+                    x[(size_t) i] = v0 * (1.0 + 0.5 * sp * pl * (1.0 - std::exp (-ur * ur))) + sp * pl * (v0 - k * v1 - v2);
+                }
             }
         }
         // --- nousu: pehmeä alku (mitattu: oikean avoimen hatin ensimmäiset ~2,5 ms ovat runkoa hiljaisempia;
@@ -561,8 +575,26 @@ public:
         if (atkMs > 0)
         {
             const int m = std::min (n, (int) (atkMs * 0.001 * rate));
-            for (int i = 0; i < m; ++i) { const double u = (double) i / m; x[(size_t) i] *= 0.5 - 0.5 * std::cos (kPi * u); }
+            if (P.onset)
+            {
+                // avoin hatti (mitattu): ääni ei ala nollasta. Ensin heikko kosketus, ~0,75 ms:n kohdalla napsahdus,
+                // sitten ~5 dB vaimeampi jakso, ja runko hyppää täyteen vasta nousuajan lopussa (909:ssä ~3 ms).
+                static const double tu[6] = { 0.0, 0.16, 0.24, 0.35, 0.82, 1.0 }, tg[6] = { 0.2, 0.48, 0.76, 0.45, 0.45, 1.0 };
+                for (int i = 0; i < m; ++i)
+                {
+                    const double u = (double) i / m; int k = 0; while (k < 4 && u > tu[k + 1]) ++k;
+                    x[(size_t) i] *= tg[k] + (tg[k + 1] - tg[k]) * (u - tu[k]) / (tu[k + 1] - tu[k]);
+                }
+            }
+            else
+                for (int i = 0; i < m; ++i) { const double u = (double) i / m; x[(size_t) i] *= 0.5 - 0.5 * std::cos (kPi * u); }
         }
+        // --- 1d. ROMin loivennus: 909:ssä näyte on tallennettu loivemmin vaimenevana ja verho palautetaan vasta
+        //     6-bittisen muunnoksen jälkeen. Mitattu avoimesta hatista: osasävelten ja pohjakohinan suhde pysyy
+        //     samana alusta loppuun, eli häntä ei muutu kvantisointikohinaksi. Soitto (tick) kertoo vastaavalla verholla.
+        flatK = (sh.romFlat >= 0 ? std::clamp (sh.romFlat, 0.0, 200.0) : P.flat) * 0.11512925464970229 / rate;
+        if (flatK > 0)
+            for (int i = 0; i < n; ++i) x[(size_t) i] *= std::exp (flatK * i);
         // --- 2. normitus täyteen skaalaan ja kvantisointi
         double pk = 1e-12;
         for (double v : x) pk = std::max (pk, std::abs (v));
@@ -573,7 +605,7 @@ public:
             const double v = x[(size_t) i] / pk;
             rom[(size_t) i] = (float) (std::clamp (std::floor (v * q + 0.5), -q - 0.5, q - 0.5) / q);
         }
-        step = rate * speed / (8.0 * fs);
+        setStep();
     }
     // VCA:n decay ja ylipäästö (Hz). Eksponentiaalinen: aika -60 dB:iin. Lineaarinen: taso laskee suoraan nollaan
     // annetussa ajassa (909:n crash: hidas alku ja kiihtyvä loppu desibeleinä).
@@ -585,8 +617,8 @@ public:
     }
     void setHighpass (double hz) { hpHz = hz; hp.a = 1.0 - std::exp (-2.0 * kPi * std::clamp (hz, 10.0, 8000.0) / fs); }
     // soittonopeus (1 = ROM-taajuus): 909:n TUNE. Ei rakenna ROMia uudelleen.
-    void setSpeed (double ratio) { speed = std::clamp (ratio, 0.25, 4.0); step = rate * speed / (8.0 * fs); }
-    void trigger (float velocity = 1.0f) { playing = ! rom.empty(); pos = 0; vca = velocity; vel = velocity; setDecay (vcaSec, lin); }
+    void setSpeed (double ratio) { speed = std::clamp (ratio, 0.25, 4.0); setStep(); }
+    void trigger (float velocity = 1.0f) { playing = ! rom.empty(); pos = 0; romGain = 1.0; vca = velocity; vel = velocity; setDecay (vcaSec, lin); }
     void choke() { lin = false; vr = std::min (vr, std::exp (-6.9078 / (0.01 * fs))); }
     bool active() const { return playing || std::abs (last) > 1e-6; }
     double romSeconds() const { return rate > 0 ? (double) rom.size() / rate : 0.0; }
@@ -611,8 +643,8 @@ public:
     {
         playing = false;
         rom.assign (o.rom.begin(), o.rom.end());
-        shape = o.shape; rate = o.rate;
-        step = rate * speed / (8.0 * fs);
+        shape = o.shape; rate = o.rate; flatK = o.flatK;
+        setStep();
     }
 
     float tick()
@@ -625,8 +657,8 @@ public:
             {
                 const size_t i = (size_t) pos;
                 if (i >= rom.size()) playing = false;
-                else v = rom[i];
-                pos += step;
+                else v = rom[i] * romGain;
+                pos += step; romGain *= gainStep;
             }
             hist[hpos] = v; hist[hpos + kTaps] = v;
             hpos = (hpos + 1) % kTaps;
@@ -645,7 +677,7 @@ public:
 private:
     static constexpr int kTaps = 192;
     static constexpr double kBeta = -0.35;   // moodien tiheys ~ f^beta (log-jakauma olisi -1, tasainen 0)
-    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; };
+    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; bool onset = false; double flat = 0.0; };
     struct Partial { double hz, db, late; };   // taajuus (Hz), taso (dB vahvimmasta), vaimenemisero (dB/s, + = soi pidempään)
     static constexpr double kFixGain = 0.27;
     static const Partial* fixedPartials (int type, int& count)
@@ -661,7 +693,7 @@ private:
     {
         static const Prof P[tTypeCount] = {
             { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 350, 0, 0.5, 0.03, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 1, 0.08 },
-            { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.15, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 0.5, 2.5, 4, 0.05, 0.0, 1.0, 0.3, 0.03 },
+            { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.15, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 0.8, 2.5, 3.2, 0.05, 0.0, 1.0, 0.6, 0.045, true, 12.0 },
             { { -22, -3, -26, -18, -18, -22, -38, -12, -14, -25, 0, -9, -9, -13, -6, -19, -21, -27 }, 33660, 0.9735, 10, 1.0, 0, 150, 0.45, 0.5, 0.03, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
             { { -26, -18, -24, -28, -27, -31, -13, -35, -23, -32, 0, -18, -17, -10, -10, -15, -17, -19 }, 38640, 0.848, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.03, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
         return P[std::clamp (t, 0, tTypeCount - 1)];
@@ -676,7 +708,9 @@ private:
     }
     static double bessel0 (double x) { double s = 1, t = 1; for (int k = 1; k < 30; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; }
 
+    void setStep() { step = rate * speed / (8.0 * fs); gainStep = std::exp (-flatK * step); }
     Shape shape;
+    double flatK = 0.0, romGain = 1.0, gainStep = 1.0;
     std::vector<float> rom;
     double fs = 48000, rate = 31570, speed = 1.0, step = 0.08, pos = 0, vca = 0, vr = 0.999, vcaSec = 0.12, hpHz = 300, linStep = 0, vel = 1;
     bool playing = false, lin = false;

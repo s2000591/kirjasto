@@ -272,7 +272,8 @@ Avoimessa hatissa on siksi nyt:
   taajuusvaellusta, joten yläpään viivat eivät pysy paikallaan.
 - **64 mitattua kiinteää osasäveltä** (`partials`, 1 = mitattu taso, 0 = pois): taajuus, taso ja oma vaimeneminen.
   Vain mitatut luvut, ei näytteitä.
-- **Roiske** (`splash`): ensimmäiset ~100 ms vaimenevat nopeammin (~100 dB/s) kuin runko (~72 dB/s).
+- **Roiske** (`splash`): diskantti (yli 8 kHz) on ensimmäiset ~40 ms noin 4 dB rungon käyrän yläpuolella ja koko
+  kaista ~2 dB (tasanne, ei eksponentti); katso neljäs kierros alla.
 - Ytimen decay 0,82 s ja lievä `darken` (alle 3 kHz soi vähän pidempään), profiili sovitettu uudelleen.
 
 Tekstuurivirhe (yllä olevien tunnuslukujen painotettu ero) putosi 15,5 → 1,2 ja spektriero kuudesosaoktaaveittain
@@ -280,6 +281,27 @@ viidessä aikaikkunassa 5,3 → 4,1 dB (kahden satunnaissiemenen välinen ero sa
 lähemmäs ei pääse kopioimatta yksittäistä näytettä). Hattien ROM-kello vaihtelee koneittain: tämä kone 30,55 kHz,
 edellinen 31,57 kHz (0,57 puolisävelen ero); oletus on yhä 31,57 kHz, ja toisen saa `setSpeed (30550.0 / 31570.0)`.
 Muut tyypit (suljettu, crash, ride) ovat ennallaan. ROMin rakennus kestää avoimelle hatille nyt ~50 ms.
+
+**Avoimen hatin aluke ja häntä (2.12.2026, neljäs kierros):** kuulokekuuntelussa ero oikeaan kuului vielä alukkeessa,
+ja malli kuulosti aavistuksen "akustisemmalta". Mitattu ja korjattu:
+
+- **Alun muoto** (`Prof::onset`): oikea ei ala nollasta eikä nouse tasaisesti. Ensin heikko kosketus, ~0,75 ms:n
+  kohdalla napsahdus, sitten ~5 dB vaimeampi jakso, ja runko hyppää täyteen ~3 ms:n kohdalla. Nousu on nyt tämä
+  mitattu murtoviiva (ennen korotettu kosini 4 ms).
+- **Roiske uusiksi:** edellinen yhden navan ylipäästö ei käytännössä tehnyt mitään (raja liian lähellä ROMin
+  Nyquistia). Nyt 2-napainen ylipäästö 8 kHz ja tasanne `1 / (1 + (t/T)^6)`, T = 45 ms, sekä koko kaistan ~2 dB:n
+  kohouma, joka alkaa vasta ~10 ms:n jälkeen (oikeassa taso pysyy iskun jälkeen hetken tasaisena 4–30 ms).
+- **ROMin loivennus** (`romFlat`, dB/s; avoin hatti 12): oikeassa osasävelten ja pohjakohinan suhde pysyy samana
+  alusta loppuun, mutta mallissa häntä muuttui kvantisointikohinaksi (hienospektrin tasaisuus 340–480 ms: oikea
+  −5…−6 dB, malli −3 dB; 13–18 kHz:n taso hännässä 6–8 dB liikaa). 909:ssä verho tehdään 6-bittisen muunnoksen
+  jälkeen, joten ROMiin tallennetaan loivemmin vaimeneva ääni ja soitto (`tick`) palauttaa vaimenemisen. Kokonaisverho
+  ei muutu. Tämä on todennäköisin syy "akustiseen" vaikutelmaan: häntä oli kohinaisempi kuin oikeassa.
+- Taajuusvaelluksen osuus 0,5 → 0,8 (korvaa loivennuksen poistaman kohinan osasävelten välistä).
+
+Alukkeen virhe (13 aikajaksoa 0–48 ms / 5 kaistaa × 6 aikaikkunaa, rms): 3,4 / – → 0,8 / 1,5 dB. Huipun ja rungon
+suhde 14,5–15,5 → 16,5–18 dB (oikea 18,2). Spektriero 4,1 → 3,85 dB (viimeinen ikkuna 3,3 → 2,6), tekstuuri ~1,6.
+Yksi tunnettu ero jää: 0,3–1,5 kHz on oikeassa 35–50 ms:n kohdalla ~3 dB koholla (muutaman matalan osasävelen
+huojunta, joka riippuu vaiheista; mallissa vaiheet ovat satunnaiset).
 
 **Kalibrointi (1.12.2026, toinen kierros):** Rob Royn 909-sarja (1995, kuiva, 44,1 kHz, koko kaista 22 kHz:iin asti;
 decay-nupin sarjat hateille, TUNE-sarjat crashille ja ridelle). Ensimmäisen kierroksen näytteet olivat 16 kHz:n
