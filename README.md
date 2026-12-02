@@ -88,6 +88,17 @@ noin RATin tasolle. Uudet tyypit lisätään aina listan loppuun, joten vanhat n
 | `dHm2` | Boss HM-2 | Kaksi kovaa leikkausastetta | nostaa yhtä aikaa 100 Hz:n ja 1,4 kHz:n aluetta ("moottorisaha") |
 | `dKlon` | Klon Centaur | Puhdas signaali sekoitetaan germaniumleikattuun; särön kasvaessa puhdasta vähemmän | diskantti |
 
+## Oskillaattorit ja Juno-chorus (`Supersaw.h`, `JunoChorus.h`, nimiavaruus `kfx`)
+
+Alun perin [Juniperistä](https://github.com/s2000591/juniper).
+
+| Palikka | Mitä |
+|---|---|
+| `kfx::Supersaw` | Roland JP-8000 -henkinen supersaha: 7 PolyBLEP-sahaa (yhden näytteen viive), JP:n epäsymmetriset virityssuhteet ja Szabon tasokäyrät keskisahalle ja sivuille. Detune-käyrä on alussa loiva ja lopussa jyrkkä, vaiheet juoksevat vapaasti, ja hard sync tuetaan. `reset(siemen)`, `set(detune, mix)`, `tick(f/fs [, syncD])`. JP:n oma ylipäästö jätetty pois |
+| `kfx::JunoChorus` | Juno-60:n chorus: BBD-viive, kolmio-LFO, kanavat vastakkaisissa vaiheissa, kaistarajattu ja kevyesti kyllästetty märkä haara. Tilat 0 pois, 1 = I (0,51 Hz), 2 = II (0,86 Hz), 3 = I+II (9,75 Hz:n värinä). `prepare(fs)`, `setMode(m)`, `process(l, r)` |
+
+Testi: `tests/supersaw_test.cpp`.
+
 ## West Coast -palikat (`WestCoast.h`, nimiavaruus `kfx`)
 
 Alun perin [Rannikko](https://github.com/s2000591/wc)-syntikasta.
