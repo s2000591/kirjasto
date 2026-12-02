@@ -222,6 +222,15 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
   lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
 - Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
 
+### LogicRhythm.h: rytmejä Boolen logiikalla (`klogic::Machine`)
+
+Biopower Audio Cerebellumin ja Xaoc Devicesin Leibniz-järjestelmän ideoista (ei kopio): kahdeksanbittinen laskuri
+(lisäys, suunta, kierto, kääntö- ja säilytysmaskit), 3 × 4 -matriisi (rivit lukevat sarakkeet edelliseltä
+askeleelta, sarakkeessa AND / XOR / OR, jakaja BIN / DIV / LATCH, NOT, FREE), toistuva kohina (LFSR 3–16 bittiä) ja
+kahdeksan kaistaa (A op B, taso tai nouseva reuna, aksentti). Deterministinen, ei varauksia; `Machine::preview`
+laskee kuvion etukäteen näyttöä varten. Käyttö: Pumin LOGIC-sivu (`docs/LOGIIKKA.md` Pumissa).
+Testit: `tests/logic_test.cpp` (jakajat, matriisin viive ja logiikka, sana, reuna, LENGTH, LFSR:n jakso, preview = soitto).
+
 ### Snares.h: virveli (`kdrum::Snare`)
 
 Virveli ilman näytteitä, reaaliaikaturvallinen (`prepare` → `trigger (Params)` → `tick`). Kuusi pyöreän kalvon moodia
