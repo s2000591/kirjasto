@@ -307,6 +307,8 @@ suhde 14,5–15,5 → 16,5–18 dB (oikea 18,2). Spektriero 4,1 → 3,85 dB (vii
 Yksi tunnettu ero jää: 0,3–1,5 kHz on oikeassa 35–50 ms:n kohdalla ~3 dB koholla (muutaman matalan osasävelen
 huojunta, joka riippuu vaiheista; mallissa vaiheet ovat satunnaiset).
 
+Kooste, signaalitien kuvaus, työkalut ja avoimet kohdat: [docs/avoin-hatti-909.md](docs/avoin-hatti-909.md).
+
 **Avoimen hatin häntä (2.12.2026, viides kierros):** kuuntelussa häntä toi vielä mieleen akustisen hatin ja ääni oli
 aavistuksen ohut. Mitattu kolmasosaoktaaveittain seitsemässä aikaikkunassa (30–500 ms) ja korjattu:
 

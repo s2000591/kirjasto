@@ -90,6 +90,15 @@ int main()
         const double d0 = lateDb (0.0), d1 = lateDb (40.0);
         check (std::abs (d0 - d1) < 2.0, "avoin hatti: ROMin loivennus säilyttää vaimenemisen (dB ero)", d0 - d1);
     }
+    { // avoin hatti pitkällä ytimellä: loivennus ei saa kääntää ROMia kasvavaksi (alku käyttää koko skaalan)
+        RomCymbal c; c.prepare (fs);
+        auto sh = RomCymbal::defaults (RomCymbal::tOpen); sh.coreDecay = 2.2; sh.romLen = 1.6;
+        c.build (sh);
+        const auto& rom = c.romData(); float early = 0, late = 0;
+        for (size_t i = 0; i < rom.size() / 8; ++i) early = std::max (early, std::abs (rom[i]));
+        for (size_t i = rom.size() * 7 / 8; i < rom.size(); ++i) late = std::max (late, std::abs (rom[i]));
+        check (early > 0.75f && late <= 1.0f, "avoin hatti, pitkä ydin: ROMin alku täydessä skaalassa", early);
+    }
     { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
         for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
         {

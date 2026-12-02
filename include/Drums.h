@@ -404,7 +404,7 @@ public:
             if (! P.meas) return 0.0;
             const double ff = f / std::pow (2.0, sh.tone), fc = std::clamp (ff, kFc[0], kFc[17]);
             gain = std::pow (10.0, (interp (P.lv, fc) - (ff < 400.0 ? 18.0 * std::log2 (400.0 / ff) : 0.0)) / 20.0);
-            return interp (P.dr, fc);
+            return interp (P.dr, fc) * P.decay / dec;   // suhteessa ytimen vaimenemiseen: pidempi CORE DECAY venyttää kaikkia kaistoja
         };
         auto gainAt = [&] (double f) {   // profiili (dB) -> lineaarinen
             const double ff = f / std::pow (2.0, sh.tone);
@@ -481,7 +481,7 @@ public:
                 if (f0 >= nyq) continue;
                 double lowG = 1.0; const double lowE = lowExtra (f0, lowG);
                 const double amp = kFixGain * lvl * std::pow (10.0, tab[k].db / 20.0);
-                const double dbs = std::max (15.0, baseRate - 0.6 * std::clamp (tab[k].late, -25.0, 25.0)) + lowE;   // oma vaimeneminen dB/s
+                const double dbs = std::max (15.0, baseRate - 0.6 * std::clamp (tab[k].late, -25.0, 25.0) * std::min (1.0, P.decay / dec)) + lowE;   // oma vaimeneminen dB/s
                 const double r = std::pow (10.0, -dbs / (20.0 * rate));
                 const double ph0 = 2.0 * kPi * rng.uni();
                 double re = std::cos (ph0) * amp, im = std::sin (ph0) * amp;
@@ -606,7 +606,9 @@ public:
         // --- 1d. ROMin loivennus: 909:ssä näyte on tallennettu loivemmin vaimenevana ja verho palautetaan vasta
         //     6-bittisen muunnoksen jälkeen. Mitattu avoimesta hatista: osasävelten ja pohjakohinan suhde pysyy
         //     samana alusta loppuun, eli häntä ei muutu kvantisointikohinaksi. Soitto (tick) kertoo vastaavalla verholla.
-        flatK = (sh.romFlat >= 0 ? std::clamp (sh.romFlat, 0.0, 200.0) : P.flat) * 0.11512925464970229 / rate;
+        // enintään 82 % ytimen omasta vaimenemisesta: muuten pitkän CORE DECAYn ROM kasvaisi loppua kohti ja alku
+        // jäisi kvantisoinnissa muutaman tason varaan
+        flatK = std::min (sh.romFlat >= 0 ? std::clamp (sh.romFlat, 0.0, 200.0) : P.flat, 0.82 * 60.0 / dec) * 0.11512925464970229 / rate;
         if (flatK > 0)
             for (int i = 0; i < n; ++i) x[(size_t) i] *= std::exp (flatK * i);
         // --- 2. normitus täyteen skaalaan ja kvantisointi
