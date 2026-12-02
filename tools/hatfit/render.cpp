@@ -21,7 +21,7 @@ int main (int argc, char** argv)
         else if (k == "bloom") sh.bloom = v; else if (k == "swing") sh.swing = v; else if (k == "fmShare") sh.fmShare = v;
         else if (k == "attack") sh.attack = v; else if (k == "click") sh.click = v; else if (k == "modes") sh.modes = (int) v;
         else if (k == "shimmer") sh.shimmer = v; else if (k == "seed") sh.seed = (uint32_t) v; else if (k == "hp") hp = v;
-        else if (k == "speed") speed = v; else if (k == "density") sh.density = v; else if (k == "partials") sh.partials = v; else if (k == "splash") sh.splash = v; else if (k == "romFlat") sh.romFlat = v;
+        else if (k == "speed") speed = v; else if (k == "density") sh.density = v; else if (k == "partials") sh.partials = v; else if (k == "splash") sh.splash = v; else if (k == "romFlat") sh.romFlat = v; else if (k == "wave") sh.wave = (int) v;
         else if (k.rfind ("eq", 0) == 0) sh.eq[atoi (k.c_str() + 2)] = v;
 #ifdef EXTRA_KEYS
         EXTRA_KEYS

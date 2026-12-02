@@ -136,8 +136,59 @@ Sudenkuopat, joihin tällä kertaa astuttiin:
   äänityksen ylärajan vaikutus).
 - **Alin kaista:** 400 Hz on iskussa mallissa noin 5 dB liian luja ja 0,41–0,5 s:n kohdalla liian luja.
 - Kuulokekoe WAV-tiedostolla on tekemättä. Jos ero kuuluu, kirjaa missä kohdassa (aluke, runko, häntä).
-- **Suljettu hatti, crash ja ride** ovat vielä vanhan mallin varassa (ei `meas`, ei `romFlat`, ei kiinteitä
-  osasäveliä). Sama menetelmä sopii niihin: `peaks.py` → osasävelet, `tfit.py` → kaistat, `bt.py` → aluke. BPB:n
-  paketissa on näytteet kaikille. Suljettu hatti on 909:ssä sama ROM kuin avoin, mutta lyhyemmällä verholla, joten sen
-  pitäisi periä avoimen hatin ydin lähes sellaisenaan.
-- Pumissa ei ole vielä säätimiä näille: `partials`, `splash`, `romFlat`. MODES-säätimen yläraja on 1000.
+- **Crash ja ride** ovat vielä vanhan mallin varassa (ei `meas`, ei `romFlat`, ei kiinteitä osasäveliä). Sama
+  menetelmä sopii niihin; BPB:n paketissa on näytteet (`cr01–04`, `rd01–04`).
+- Pumissa on nyt säätimet WAVE, PARTIALS +/-, SPLASH +/- ja GRIT TAIL (= `romFlat` 0). MODES-säätimen yläraja on 1000.
+
+## Suljettu hatti (2.12.2026 ilta)
+
+**Korjaus aiempaan oletukseen:** suljettu hatti ei ole avoimen hatin ROMin alku. Mitattuna `hh04`:n ja `oh04`:n alun
+korrelaatio on 0,09 ja hienospektrin 0,20, eli ne ovat kaksi eri äänitettä samasta pellistä (samat osasävelryppäät
+3,7–4,0, 5,0, 5,7–5,9 ja 6,7–6,8 kHz, mutta eri sisältö). Suljettu sovitettiin siksi erikseen (`tools/hatfit/closed.py`,
+vertailu `hh04.wav`, VCA 0,36 s).
+
+| Mittari | Ennen | Nyt | Huomio |
+|---|---|---|---|
+| Kaistat (18 × 6 ikkunaa, rms) | 5,1 dB | 2,9 dB | lyhyissä ikkunoissa yhden näytteen satunnaisvaihtelu on jo ~2,5 dB |
+| Hienospektrin tasaisuus (rms-ero) | 6,3 dB | 0,7 dB | vanha malli oli aivan liian soiva: oikea on lähes kohinaa |
+| Osasävelten pysyvyys | 0,7–0,9 | 0,1–0,2 | oikea −0,2…0,1 |
+| Spektrin painopiste (isku / runko / häntä) | +2000 Hz | +540 / +150 / +790 Hz | vanha oli selvästi liian kirkas |
+| Aluke (12 aikajaksoa, rms) | 2,9 dB | 1,7 dB | oikea alkaa heti täydellä tasolla |
+| Verhon muoto (10 ms:n askelin, rms) | – | 0,85 dB | katso alla |
+
+Mitä muutettiin (`prof()`-taulukon ensimmäinen rivi):
+
+- 350 → 1000 moodia, `shimmer` 0,5 → 0,8, `fm` 0,1 → 1,0, vaellus hertseinä (`meas`), `flat` 45 dB/s.
+- 32 mitattua kiinteää osasäveltä (`fixedPartials`, taulukko `closed[]`), taso 0,6.
+- Kaistakohtaiset `dr` ja `lv` sovitettu ja tasoitettu (alle 2 kHz:n kaistoilla yksittäiset arvot ovat kohinaa).
+- **Äänitteen loppuhäivytys** (`fadeFrom` 0,06 s, `fadeTo` 0,169 s): oikean suljetun hatin verho ei ole eksponentti.
+  Se vaimenee ensin noin 220 dB/s ja painuu sitten kiihtyen nollaan noin 170 ms:n kohdalla, vaikka decay-nuppi on
+  täysillä. ROMin sisältö siis häipyy itse. Tämän takia suljettu hatti loppuu nyt ~170 ms:n kohdalla DECAY-säätimestä
+  riippumatta (CORE DECAY venyttää sitä).
+- `attack` 1 → 0,3 ms, `hit` 0,03 → 0,15 (iskussa 400–500 Hz oli 8–10 dB liian hiljaa).
+
+Auki: lyhyillä decay-asennoilla (`hh01`) oikea vaimenee ensin nopeasti (~500 dB/s) ja sitten hitaammin (~180 dB/s),
+eli VCA-verho on kaksivaiheinen. Mallin VCA on yksi eksponentti. Häntä on mallissa vielä ~800 Hz liian kirkas.
+Kuuntelukoe on tekemättä.
+
+## Aaltomuoto (`Shape::wave`)
+
+Satunnaiset moodit voivat olla sinin lisäksi kolmio-, kantti- tai saha-aaltoja (0–3). Yläsävelet lasketaan
+perusvärähtelijän vaiheesta, joten ne pysyvät harmonisina huojunnassakin, ja niitä tehdään vain ROMin
+Nyquist-taajuuden alapuolelle (enintään 5 kappaletta moodia kohti). Kiinteät mitatut osasävelet pysyvät sineinä.
+Käyttö: vähillä moodeilla (6–40) kanttiaalto antaa 808-tyyppisen oskillaattoripankin, monilla karkean metallin.
+
+## Muut generaattorit: ensimmäinen vertailu BPB:n näytteisiin (ei vielä muutoksia)
+
+Karkea mittaus (`bd01–10`, `cp01–04` vastaan Pumin 909 KICK / LONG / SHORT, 909 ja 909 B). Luvut ovat suuntaa antavia,
+koska nuppien asentoja ei tiedetä ja kone on eri kuin Rob Royn sarjassa, johon mallit on kalibroitu.
+
+- **Bassorumpu:** sävelkorkeuden kulku on samaa perhettä (3 ms: 146–169 Hz, malli 160–178; 80 ms: 42–68 Hz, malli
+  45–67). Selvin ero on iskun diskantti: ensimmäisten 20 ms:n energia yli 2 kHz on oikeassa −37…−46 dB koko
+  energiasta, mallissa −51…−56 dB. Mallin napsahdus on siis noin 8–12 dB liian vaimea.
+- **Taputus:** purskeiden ajat täsmäävät (oikea 10,5 / 22 / 32 ms, malli 11 / 23 / 33,5 ms). Häntä eroaa: oikea on
+  −20 dB:ssä 57–66 ms:n ja −40 dB:ssä 114–149 ms:n kohdalla, malli 909 on 31 ja 253 ms, 909 B on 70 ja 214 ms.
+  Mallin häntä on siis liian pitkä ja 909:ssä alku putoaa liian nopeasti. 909 B on lisäksi tummempi (painopiste
+  1290 Hz, oikea 1590–1640 Hz).
+
+Näitä ei muutettu sokkona: kalibrointi tehdään samalla tavalla kuin hatille, kuuntelun kanssa.

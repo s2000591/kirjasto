@@ -99,6 +99,19 @@ int main()
         for (size_t i = rom.size() * 7 / 8; i < rom.size(); ++i) late = std::max (late, std::abs (rom[i]));
         check (early > 0.75f && late <= 1.0f, "avoin hatti, pitkä ydin: ROMin alku täydessä skaalassa", early);
     }
+    { // aaltomuoto: kanttiaallolla 3. yläsävel näkyy ROMissa (yksi vakaa moodi ei onnistu, joten verrataan energiaa)
+        auto hf = [&] (int wave)
+        {
+            RomCymbal c; c.prepare (fs);
+            auto sh = RomCymbal::defaults (RomCymbal::tCrash); sh.modes = 8; sh.wave = wave; sh.shimmer = 0; sh.bits = 16; sh.tone = -2.0;
+            c.build (sh);
+            const auto& rom = c.romData(); double d = 0, e = 0;
+            for (size_t i = 1; i < rom.size(); ++i) { d += (double) (rom[i] - rom[i - 1]) * (rom[i] - rom[i - 1]); e += (double) rom[i] * rom[i]; }
+            return d / e;   // suuri = paljon korkeita
+        };
+        const double s0 = hf (0), s2 = hf (2), s3 = hf (3);
+        check (s2 > 1.15 * s0 && s3 > 1.15 * s0, "aaltomuoto: kantti ja saha tuovat yläsäveliä (suhde siniin)", s2 / s0);
+    }
     { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
         for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
         {

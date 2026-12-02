@@ -33,3 +33,31 @@ Ruoste, Pulsari, Kolme kappaletta, Morse, Mannerlaatta, Sanelukone) on toteutett
 `include/syntikat/`, pluginit [newstuff](https://github.com/s2000591/newstuff)-repossa. Pulsarissa on lisäksi Pultsari-nappi.
 
 Uudet ideat tähän.
+
+## Uusia rumpuideoita: taputus ja virveli (2.12.2026, harkittavaksi)
+
+Tavoite: jotain, mitä muissa rumpusyntetisaattoreissa ei ole, mutta joka on silti tunnistettavasti taputus tai virveli.
+
+Taputus:
+
+1. **Metallitaputus:** purskeiden sisältö ei ole kohinaa vaan symbaali-ROM (`RomCymbal`). Rytmi ja verho ovat
+   taputuksen, sävy 909-hatin metallia. Halpa toteuttaa, koska molemmat osat ovat jo olemassa.
+2. **Sointutaputus:** jokainen purske herättää viritetyn resonaattoripankin, joka seuraa MIDI-nuottia tai sointua.
+   Taputus, jolla voi soittaa melodian tai joka soi kappaleen sävellajissa.
+3. **Kimpoava taputus:** purskeiden väli lyhenee kuin pomppivalla pallolla, ja jokainen purske on edellistä lyhyempi
+   ja kirkkaampi. Tempoon lukittuna viimeinen purske osuu seuraavalle kuudestoistaosalle.
+4. **Väkijoukko velocitystä:** hiljainen isku on yksi käsipari, kova isku kokonainen sali (taputtajien määrä,
+   hajonta ja huone kasvavat yhdessä).
+5. **Imevä taputus:** ennen iskua kuuluu lyhyt käänteinen imaisu samasta purskeesta (ei erillinen efekti, vaan
+   generaattori laskee purskeen etukäteen ja soittaa sen takaperin ennen iskua).
+
+Virveli (Pumissa ei ole vielä virveligeneraattoria):
+
+1. **Ehdollinen matto:** virvelimatto rämisee vain silloin, kun kalvon liike ylittää kynnyksen, kuten oikeassa
+   rummussa. Kova isku rämisee pitkään, hiljainen tuskin lainkaan, ja räminä seuraa kalvon värähtelyä.
+2. **ROM-virveli:** runko ja kohina renderöidään 6–8-bittiseen ROMiin kuten symbaalit: 80-luvun näytekoneen sointi
+   ilman näytteitä, bittisyys ja näytetaajuus säädettävissä.
+3. **Taputusvirveli:** virvelin runko, mutta kohina tulee taputuksen purskekuviona (2–4 nopeaa pursketta).
+4. **Viritetty virveli:** rungon sävel seuraa nuottia ja matto pysyy paikallaan: melodiset fillit ja rullaukset.
+5. **Lyöntikohta:** yksi säädin kehältä keskelle muuttaa moodien painotusta (kehällä soiva ja ohut, keskellä tumma
+   ja kuiva), toinen säädin kantista (rimshot) kalvoon.

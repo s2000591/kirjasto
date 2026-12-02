@@ -314,6 +314,7 @@ public:
                                   // (kerroin 0..2; -1 = tyypin oletus)
         double partials = -1.0;   // avoimen hatin mitatut kiinteät osasävelet 0..2 (1 = mitattu taso, 0 = pois; -1 = oletus)
         double density = -9.0;
+        int wave = 0;             // moodien aaltomuoto: 0 sini, 1 kolmio, 2 kantti, 3 saha (yläsävelet ROMin Nyquistiin asti)
         double romFlat = -1.0;    // dB/s: ROMiin tallennetaan näin paljon hitaammin vaimeneva ääni, ja soitto palauttaa
                                   // vaimenemisen (909: verho tehdään DA-muuntimen jälkeen, joten häntä ei rakeistu) (-1 = oletus)    // moodien tiheyden eksponentti (tiheys ~ f^density): -1 = log-tasainen, 0 = tasan
                                   // hertseittäin, yli 0 = yläpää tiheämpi ja alapää harvempi (-9 = tyypin oletus)
@@ -451,6 +452,15 @@ public:
             const int grp = std::clamp ((int) (2.0 * std::log2 (f0 / 250.0)), 0, 15);
             const double swW = 2.0 * kPi * swF[grp] / rate;
             double swD = swing * 0.6, sw = 1.0;
+            // aaltomuoto: yläsävelet lasketaan perusvärähtelijän vaiheesta (pysyvät harmonisina huojunnassakin) ja
+            // vain ROMin Nyquist-taajuuden alapuolelle. Kantti ja kolmio: parittomat, saha: kaikki.
+            int hN = 0, hStep = 2; double hW[5] = {};
+            if (sh.wave > 0)
+            {
+                hStep = sh.wave == 3 ? 1 : 2;
+                for (int h = 1 + hStep; hN < 5 && h * f0 < nyq; h += hStep)
+                    hW[hN++] = sh.wave == 1 ? ((((h - 1) / 2) & 1) ? -1.0 : 1.0) / (h * h) : 1.0 / h;
+            }
             for (int i = 0; i < n; ++i)
             {
                 if ((i % upd) == 0)
@@ -464,7 +474,20 @@ public:
                 swD *= swDecay;
                 bE *= bR;
                 const double nr = re * cr - im * ci; im = re * ci + im * cr; re = nr;
-                x[(size_t) i] += im * am * (1.0 - bE) * sw;
+                double y = im;
+                if (hN > 0)
+                {
+                    const double mg = std::sqrt (re * re + im * im) + 1e-30, ur = re / mg, ui = im / mg;
+                    // u^2 (saha) tai u^3 (parittomat) ja siitä eteenpäin kertomalla u^hStep:llä
+                    const double sr = hStep == 1 ? ur : ur * ur - ui * ui, si = hStep == 1 ? ui : 2.0 * ur * ui;
+                    double hr = ur * sr - ui * si, hi = ur * si + ui * sr;
+                    for (int h = 0; h < hN; ++h)
+                    {
+                        y += hW[h] * mg * hi;
+                        const double t = hr * sr - hi * si; hi = hr * si + hi * sr; hr = t;
+                    }
+                }
+                x[(size_t) i] += y * am * (1.0 - bE) * sw;
                 if ((i & 255) == 0 && std::abs (re) + std::abs (im) < floorA) break;
             }
         }
@@ -603,6 +626,14 @@ public:
             else
                 for (int i = 0; i < m; ++i) { const double u = (double) i / m; x[(size_t) i] *= 0.5 - 0.5 * std::cos (kPi * u); }
         }
+        // --- 1c2. äänitteen oma loppuhäivytys (suljettu hatti): oikeassa ROMissa ääni vaimenee ensin tasaisesti ja
+        //     painuu sitten kiihtyen nollaan ennen ROMin loppua (mitattu: suora ~85 ms asti, nolla ~175 ms:n kohdalla)
+        if (P.fadeTo > P.fadeFrom)
+        {
+            const double k = dec / P.decay;   // CORE DECAY venyttää myös häivytystä
+            const int a = (int) (P.fadeFrom * k * rate), b = (int) (P.fadeTo * k * rate);
+            for (int i = a; i < n; ++i) x[(size_t) i] *= i >= b ? 0.0 : 1.0 - std::pow ((double) (i - a) / (b - a), 1.3);
+        }
         // --- 1d. ROMin loivennus: 909:ssä näyte on tallennettu loivemmin vaimenevana ja verho palautetaan vasta
         //     6-bittisen muunnoksen jälkeen. Mitattu avoimesta hatista: osasävelten ja pohjakohinan suhde pysyy
         //     samana alusta loppuun, eli häntä ei muutu kvantisointikohinaksi. Soitto (tick) kertoo vastaavalla verholla.
@@ -643,6 +674,9 @@ public:
 
     // Muoto, jossa tyypin oletukset (-1) on täytetty näkyviin arvoihin (syntetisaattorin säätimille).
     // tone, tilt ja darken ovat lisäyksiä tyypin omaan arvoon, joten ne jäävät nollaan.
+    // tyypin oletukset niille säätimille, jotka Shape antaa -1:nä (isäntä voi tehdä niistä suhteelliset säätimet)
+    static double typePartials (int type) { return prof (type).partials; }
+    static double typeSplash (int type) { return prof (type).splash; }
     static Shape resolved (int type)
     {
         const Prof& P = prof (type);
@@ -694,13 +728,16 @@ private:
     static constexpr int kTaps = 192;
     static constexpr double kBeta = -0.35;   // moodien tiheys ~ f^beta (log-jakauma olisi -1, tasainen 0)
     struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; bool onset = false; double flat = 0.0;
-                  bool meas = false; double dr[18] = {}, lv[18] = {}; };   // meas: kaistoittain mitattu vaimeneminen (dr, dB/s) ja moodien taso (lv, dB)
+                  bool meas = false; double dr[18] = {}, lv[18] = {}; double fadeFrom = 0.0, fadeTo = 0.0; };   // meas: kaistoittain mitattu vaimeneminen (dr, dB/s) ja moodien taso (lv, dB)
     struct Partial { double hz, db, late; };   // taajuus (Hz), taso (dB vahvimmasta), vaimenemisero (dB/s, + = soi pidempään)
     static constexpr double kFixGain = 0.27;
     static const Partial* fixedPartials (int type, int& count)
     {
         static const Partial open[] = { { 647, -15.0, -30 }, { 1017, -13.3, -15 }, { 1462, -11.1, 20 }, { 1481, -15.2, -30 }, { 1494, -14.2, 11 }, { 1554, -9.4, -13 }, { 1731, -8.9, 28 }, { 1752, -13.6, -26 }, { 1992, -14.4, 30 }, { 2228, -13.0, 7 }, { 2321, -11.9, -30 }, { 2365, -11.9, 30 }, { 2381, -11.7, 30 }, { 2690, -14.5, 20 }, { 3245, -11.7, 30 }, { 3280, -11.1, 26 }, { 3408, -13.1, -9 }, { 3563, -12.9, -14 }, { 3728, -13.7, -12 }, { 3750, -8.8, 30 }, { 3776, -9.9, 5 }, { 3796, -9.7, 19 }, { 3816, -5.2, -28 }, { 3940, -2.3, -19 }, { 3972, -14.3, -8 }, { 4003, -6.9, -30 }, { 4027, -7.7, 14 }, { 4118, -8.3, 2 }, { 4276, -11.2, 7 }, { 4382, -6.4, 29 }, { 4406, -11.9, 30 }, { 4967, -13.6, -30 }, { 4982, -2.7, -20 }, { 5008, -6.4, 14 }, { 5020, 0.0, -30 }, { 5217, -12.3, 3 }, { 5245, -9.2, 29 }, { 5379, -8.1, 30 }, { 5803, -5.9, 9 }, { 5864, -2.3, 20 }, { 5909, -8.4, -30 }, { 5942, -11.9, -8 }, { 6017, -8.1, -30 }, { 6211, -9.7, 18 }, { 6223, -6.9, 9 }, { 6238, -13.6, 6 }, { 6434, -8.5, 22 }, { 6793, -7.1, 13 }, { 6948, -4.0, 25 }, { 7052, -11.9, -25 }, { 7152, -6.0, 22 }, { 7483, -8.1, 23 }, { 7621, -12.4, 30 }, { 7679, -12.0, -7 }, { 8046, -8.8, 20 }, { 8111, -11.6, 22 }, { 9161, -10.8, 30 }, { 9216, -11.3, -7 }, { 9702, -12.8, -19 }, { 9728, -13.7, -30 }, { 9812, -14.2, 30 }, { 10190, -10.7, 29 }, { 10354, -12.1, 4 }, { 12009, -13.3, 20 } };
+        // suljettu hatti (hh04, 8–200 ms): eri äänite kuin avoin, mutta samat ryppäät (3,7–4,0, 5,0, 5,7–5,9, 6,7–6,8 kHz)
+        static const Partial closed[] = { { 510, -12.8, 53 }, { 832, -8.8, -69 }, { 870, -11.7, -77 }, { 1153, -13.8, 129 }, { 2101, -11.5, -19 }, { 3265, -10.5, -81 }, { 3679, -8.2, 31 }, { 3761, -5.7, -44 }, { 3914, -5.0, -52 }, { 4015, -5.8, -22 }, { 5003, -1.4, -81 }, { 5725, -3.1, -48 }, { 5843, 0.0, 39 }, { 5909, -5.2, 95 }, { 6744, -5.9, -36 }, { 6775, -4.0, -91 }, { 6811, -3.7, -115 }, { 7556, -6.4, -22 }, { 7939, -5.4, -238 }, { 8201, -4.0, -40 }, { 8518, -1.9, -98 }, { 8935, -7.6, -40 }, { 8982, -7.4, -87 }, { 9698, -9.5, -16 }, { 9806, -10.4, -146 }, { 11368, -12.9, 149 }, { 11710, -12.9, -83 }, { 11978, -14.1, -81 }, { 12105, -13.6, -138 }, { 12167, -11.8, -52 }, { 13196, -15.7, -89 }, { 15195, -20.9, -107 } };
         if (type == tOpen) { count = (int) (sizeof (open) / sizeof (open[0])); return open; }
+        if (type == tClosed) { count = (int) (sizeof (closed) / sizeof (closed[0])); return closed; }
         count = 0; return nullptr;
     }
     struct Lp { double a = 0.1, z = 0; double tick (double x) { z += a * (x - z); return z; } };
@@ -709,7 +746,9 @@ private:
     static const Prof& prof (int t)
     {
         static const Prof P[tTypeCount] = {
-            { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 350, 0, 0.5, 0.03, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 1, 0.08 },
+            { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 1000, 0, 0.8, 0.15, 0.008, 0.2, 0.004, 0.0, 1.0, 1.5, 0.3, 0.08, kBeta, 0.6, 0.0, 0.04, false, 45.0, true,
+              { 42, 40, 36, 32, 26, 14, 2, -4, -5, -2, 5, 12, 21, 22, 18, 18, 24, 30 },
+              { -2.8, 0.1, 2.3, 2.5, 3.3, 2.6, 2.0, 1.3, 0.3, -0.1, 3.8, -0.9, 0.5, -0.2, -0.4, -5.3, -3.7, -5.4 }, 0.06, 0.169 },
             { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.0, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 1.0, 2.5, 3.2, 0.05, 0.0, 1.0, 0.6, 0.045, true, 60.0, true,
               { 1.3, 13.0, 12.5, 13.0, -10.0, -18.6, 23.8, -1.3, 5.4, 1.8, 3.4, -6.2, 3.2, -1.8, -5.7, -4.0, 4.2, -2.6 },
               { 6.42, 5.09, 12.0, 6.01, 8.32, 1.89, 12.0, 5.1, 8.63, -1.34, 5.55, -2.94, 0.1, -0.6, -1.7, 0.8, 2.0, -1.5 } },
