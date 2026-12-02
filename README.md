@@ -296,7 +296,7 @@ ja malli kuulosti aavistuksen "akustisemmalta". Mitattu ja korjattu:
   −5…−6 dB, malli −3 dB; 13–18 kHz:n taso hännässä 6–8 dB liikaa). 909:ssä verho tehdään 6-bittisen muunnoksen
   jälkeen, joten ROMiin tallennetaan loivemmin vaimeneva ääni ja soitto (`tick`) palauttaa vaimenemisen. Kokonaisverho
   ei muutu. Tämä on todennäköisin syy "akustiseen" vaikutelmaan: häntä oli kohinaisempi kuin oikeassa.
-- **Matalien nopeampi vaimeneminen** (`Prof::lowFast`, avoin hatti 35 dB/s): 0,4–1,6 kHz oli mallissa iskun aikana
+- **Matalien nopeampi vaimeneminen** (`Prof::lowFast`; korvattu viidennellä kierroksella kaistoittaisella sovituksella): 0,4–1,6 kHz oli mallissa iskun aikana
   4–8 dB liian hiljaa ja hännässä 3–6 dB liian lujaa, minkä takia isku kuulosti aavistuksen korkeammalta kuin oikea.
   Alle 1,8 kHz:n moodit ja osasävelet alkavat nyt voimakkaampina ja vaimenevat nopeammin (ero nolla 0,25 s:n
   kohdalla). Spektriero 3,85 → 3,15 dB (siementen välinen ero 2,8 dB).
@@ -306,6 +306,23 @@ Alukkeen virhe (13 aikajaksoa 0–48 ms / 5 kaistaa × 6 aikaikkunaa, rms): 3,4 
 suhde 14,5–15,5 → 16,5–18 dB (oikea 18,2). Spektriero 4,1 → 3,85 dB (viimeinen ikkuna 3,3 → 2,6), tekstuuri ~1,6.
 Yksi tunnettu ero jää: 0,3–1,5 kHz on oikeassa 35–50 ms:n kohdalla ~3 dB koholla (muutaman matalan osasävelen
 huojunta, joka riippuu vaiheista; mallissa vaiheet ovat satunnaiset).
+
+**Avoimen hatin häntä (2.12.2026, viides kierros):** kuuntelussa häntä toi vielä mieleen akustisen hatin ja ääni oli
+aavistuksen ohut. Mitattu kolmasosaoktaaveittain seitsemässä aikaikkunassa (30–500 ms) ja korjattu:
+
+- **Hännän diskantti oli kvantisointikohinaa.** Mallissa 12–16 kHz vaimeni hännässä vain 27–39 dB/s (oikeassa
+  77–81 dB/s): 6-bittisen ROMin kohinalattia jäi soimaan tasaisena suhinana, kun itse ääni oli jo vaimennut sen alle.
+  Loivennus `romFlat` 12 → 60 dB/s (ROM on lähes tasainen ja verho tehdään soitossa), jolloin lattia vaimenee äänen
+  mukana. Loivennuksella 12 mittausta ei saatu sovitettua lainkaan, 35:llä ja 60:llä yhtä hyvin.
+- **Kaistoittain mitattu vaimeneminen ja taso** (`Prof::meas`, `dr[18]`, `lv[18]`): yhden `darken`-eksponentin ja
+  `lowFast`-korjauksen tilalla on kolmasosaoktaaveittain sovitettu vaimenemisnopeuden poikkeama ja satunnaisten moodien
+  tasokorjaus (iteratiivinen sovitus oikeaan, 6 siementä). 0,4–2,5 kHz:n moodit nousivat 4–12 dB: tämä oli se ohuus.
+  Ero oikeaan (17 kaistaa × 7 ikkunaa, rms) 3,0 → 2,0 dB; loppu on yksittäisten osasävelten huojuntaa.
+- **Vaellus hertseinä vakio:** aiemmin moodien taajuusvaellus oli suhteessa taajuuteen, jolloin ylimmät kaistat olivat
+  liian epävakaita ja alimmat liian vakaita. Nyt osasävelten pysyvyys täsmää joka kaistalla
+  (0,33 0,38 0,50 0,25 0,19; oikea 0,37 0,37 0,45 0,25 0,18). FM-osuus 0,8 → 1,0, `darken` 0,15 → 0.
+
+Spektrin painopiste ±250 Hz oikeasta kaikissa ikkunoissa, tekstuuri 1,3, spektriero 3,1 dB, aluke ennallaan (0,7 / 1,5 dB).
 
 **Kalibrointi (1.12.2026, toinen kierros):** Rob Royn 909-sarja (1995, kuiva, 44,1 kHz, koko kaista 22 kHz:iin asti;
 decay-nupin sarjat hateille, TUNE-sarjat crashille ja ridelle). Ensimmäisen kierroksen näytteet olivat 16 kHz:n
