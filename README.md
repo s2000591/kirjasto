@@ -222,6 +222,16 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
   lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
 - Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
 
+### Percs.h: oheisrummut (`kdrum::Perc`)
+
+Modaalisynteesi: isku herättää 1-16 vaimenevaa moodia, lisäksi kaistanpäästetty kohinapurske ja sävelverho.
+13 mallia: KLOP (puupalikka), KLIP (klaavit), KLUP (vesipisara, sävel nousee), KLONK (peltipurkki), TOM, CONGA,
+BONGO, TABLA (sävel liukuu ylös), COWBELL (808: kanttiaaltojen parittomat harmoniset moodeina kaistanpäästön läpi),
+BELL (agogo), MARIMBA, TRIANGLE ja SHAKER (hiukkaskohina). Yhteiset säätimet: sävel, decay, sävy, hajonta
+(epäharmonisuus), materiaali, kapulan kovuus (rajataajuus ja iskun pituus), lyöntikohta, kohina, rulla (2-5 iskua,
+lisätään moodeihin, joten edellinen soi yhä), elävyys (vaihtelu joka iskulla), leveys, särö, suotimet ja velocity.
+`Perc::def(model)` antaa mallin oletukset isännälle. Testit: `tests/percs_test.cpp`.
+
 ### Sampler.h: rumpusamplerin ääni ja analyysi (`ksamp`)
 
 `ksamp::Voice` soittaa `SampleData`a: alue, häivytykset, takaperin, sävel (Hermite) ja sävelverho, AHD-verho,
