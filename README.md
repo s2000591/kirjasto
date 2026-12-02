@@ -296,6 +296,10 @@ ja malli kuulosti aavistuksen "akustisemmalta". Mitattu ja korjattu:
   −5…−6 dB, malli −3 dB; 13–18 kHz:n taso hännässä 6–8 dB liikaa). 909:ssä verho tehdään 6-bittisen muunnoksen
   jälkeen, joten ROMiin tallennetaan loivemmin vaimeneva ääni ja soitto (`tick`) palauttaa vaimenemisen. Kokonaisverho
   ei muutu. Tämä on todennäköisin syy "akustiseen" vaikutelmaan: häntä oli kohinaisempi kuin oikeassa.
+- **Matalien nopeampi vaimeneminen** (`Prof::lowFast`, avoin hatti 35 dB/s): 0,4–1,6 kHz oli mallissa iskun aikana
+  4–8 dB liian hiljaa ja hännässä 3–6 dB liian lujaa, minkä takia isku kuulosti aavistuksen korkeammalta kuin oikea.
+  Alle 1,8 kHz:n moodit ja osasävelet alkavat nyt voimakkaampina ja vaimenevat nopeammin (ero nolla 0,25 s:n
+  kohdalla). Spektriero 3,85 → 3,15 dB (siementen välinen ero 2,8 dB).
 - Taajuusvaelluksen osuus 0,5 → 0,8 (korvaa loivennuksen poistaman kohinan osasävelten välistä).
 
 Alukkeen virhe (13 aikajaksoa 0–48 ms / 5 kaistaa × 6 aikaikkunaa, rms): 3,4 / – → 0,8 / 1,5 dB. Huipun ja rungon

@@ -396,6 +396,15 @@ public:
         double swF[16], swP[16];
         for (int g = 0; g < 16; ++g) { swF[g] = 3.0 + 5.0 * rng.uni(); swP[g] = 2.0 * kPi * rng.uni(); }
         const double nyq = 0.497 * rate;
+        // matalien nopeampi vaimeneminen (mitattu avoimesta hatista): alle ~1,8 kHz:n alue on iskussa 4–8 dB
+        // voimakkaampi kuin myöhemmin ja vaimenee lowFast dB/s nopeammin (täysi vaikutus 500 Hz:ssä ja alle).
+        // Taso korotetaan niin, että ero on nolla 0,25 s:n kohdalla; alle 400 Hz leikataan 30 dB/oktaavi.
+        auto lowExtra = [&] (double f, double& gain) {
+            const double ff = f / std::pow (2.0, sh.tone);
+            const double e = P.lowFast * std::clamp (std::log2 (1800.0 / ff) / std::log2 (3.6), 0.0, 1.0);
+            gain = P.lowFast > 0 ? std::pow (10.0, (0.25 * e - (ff < 400.0 ? 30.0 * std::log2 (400.0 / ff) : 0.0)) / 20.0) : 1.0;
+            return e;
+        };
         auto gainAt = [&] (double f) {   // profiili (dB) -> lineaarinen
             const double ff = f / std::pow (2.0, sh.tone);
             double raw[18], prof[18]; for (int i = 0; i < 18; ++i) raw[i] = P.db[i] + sh.eq[i];
@@ -416,9 +425,10 @@ public:
             // tiheämpää kuin log-jakaumassa: ilmava sihinä eikä harvoja viivoja). Amplitudi kompensoi tiheyden.
             const double u = (k + rng.uni()) / M, b1 = std::abs (beta + 1.0) < 1e-3 ? 1e-3 : beta + 1.0;
             const double f0 = std::pow (std::pow (250.0, b1) + u * (std::pow (nyq, b1) - std::pow (250.0, b1)), 1.0 / b1);
-            const double amp = mNorm * gainAt (f0) * std::pow (f0 / 5000.0, -0.5 * beta) * (0.35 + 1.3 * rng.uni());
+            double lowG = 1.0; const double lowE = lowExtra (f0, lowG);
+            const double amp = lowG * mNorm * gainAt (f0) * std::pow (f0 / 5000.0, -0.5 * beta) * (0.35 + 1.3 * rng.uni());
             const double dk = sh.darken + P.darken;
-            const double t60 = dec * (0.7 + 0.6 * rng.uni()) * std::pow (std::max (0.2, f0 / 3000.0), -dk);
+            const double t60 = 60.0 / (60.0 / (dec * (0.7 + 0.6 * rng.uni()) * std::pow (std::max (0.2, f0 / 3000.0), -dk)) + lowE);
             const double r = std::exp (-6.9078 / (t60 * rate));
             const double ph0 = 2.0 * kPi * rng.uni();
             double re = std::cos (ph0) * amp * metal, im = std::sin (ph0) * amp * metal;
@@ -466,8 +476,9 @@ public:
             {
                 const double f0 = tab[k].hz * std::pow (2.0, sh.tone);
                 if (f0 >= nyq) continue;
-                const double amp = kFixGain * lvl * std::pow (10.0, tab[k].db / 20.0);
-                const double dbs = std::max (15.0, baseRate - 0.6 * std::clamp (tab[k].late, -25.0, 25.0));   // oma vaimeneminen dB/s
+                double lowG = 1.0; const double lowE = lowExtra (f0, lowG);
+                const double amp = lowG * kFixGain * lvl * std::pow (10.0, tab[k].db / 20.0);
+                const double dbs = std::max (15.0, baseRate - 0.6 * std::clamp (tab[k].late, -25.0, 25.0)) + lowE;   // oma vaimeneminen dB/s
                 const double r = std::pow (10.0, -dbs / (20.0 * rate));
                 const double ph0 = 2.0 * kPi * rng.uni();
                 double re = std::cos (ph0) * amp, im = std::sin (ph0) * amp;
@@ -677,7 +688,7 @@ public:
 private:
     static constexpr int kTaps = 192;
     static constexpr double kBeta = -0.35;   // moodien tiheys ~ f^beta (log-jakauma olisi -1, tasainen 0)
-    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; bool onset = false; double flat = 0.0; };
+    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; bool onset = false; double flat = 0.0; double lowFast = 0.0; };
     struct Partial { double hz, db, late; };   // taajuus (Hz), taso (dB vahvimmasta), vaimenemisero (dB/s, + = soi pidempään)
     static constexpr double kFixGain = 0.27;
     static const Partial* fixedPartials (int type, int& count)
@@ -693,7 +704,7 @@ private:
     {
         static const Prof P[tTypeCount] = {
             { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 350, 0, 0.5, 0.03, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 1, 0.08 },
-            { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.15, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 0.8, 2.5, 3.2, 0.05, 0.0, 1.0, 0.6, 0.045, true, 12.0 },
+            { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.15, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 0.8, 2.5, 3.2, 0.05, 0.0, 1.0, 0.6, 0.045, true, 12.0, 35.0 },
             { { -22, -3, -26, -18, -18, -22, -38, -12, -14, -25, 0, -9, -9, -13, -6, -19, -21, -27 }, 33660, 0.9735, 10, 1.0, 0, 150, 0.45, 0.5, 0.03, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
             { { -26, -18, -24, -28, -27, -31, -13, -35, -23, -32, 0, -18, -17, -10, -10, -15, -17, -19 }, 38640, 0.848, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.03, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
         return P[std::clamp (t, 0, tTypeCount - 1)];
