@@ -229,7 +229,7 @@ rumpusyntikat eivät saa niitä aikaan. `RomCymbal` tekee saman ketjun synteetti
 kalibroitu oikeista 909-näytteistä, ja sävyä on säädetty kuuntelupalautteen mukaan (näytteitä ei ole repossa):
 
 1. **Tiheä ydin** renderöidään kerran "ROMiksi":
-   - 150–350 vaimenevaa osasäveltä. Niitä on yläpäässä tiheämmin kuin alapäässä, kuten metallilevyssä,
+   - 150–1000 vaimenevaa osasäveltä (avoin hatti 1000). Niitä on yläpäässä tiheämmin kuin alapäässä, kuten metallilevyssä,
      joten diskantti on ilmavaa eikä harvoja viivoja.
    - **Huojunta**: osasävelten voimakkuus aaltoilee, ja tarvittaessa myös taajuus vaeltaa. Mitattu: oikeiden
      909-symbaalien hieno spektri vaihtuu ~30 ms:n välein.
@@ -251,6 +251,35 @@ kalibroitu oikeista 909-näytteistä, ja sävyä on säädetty kuuntelupalauttee
 
 Toisto on 8× ylinäytteistetty ja desimoitu 192-tappisella FIR:llä, joten peilikuvat ovat oikeassa paikassa
 eivätkä laskostu.
+
+**Avoimen hatin pohjakohina (2.12.2026, kolmas kierros):** toinen, riippumaton 909-sarja (eri kone, neljä
+decay-asentoa) paljasti, että spektrin verhokäyrä oli kohdallaan mutta kohinan *rakenne* ei. Mitattuna 60–460 ms:n
+jaksolta, verho tasoitettuna:
+
+| | oikea 909 | vanha malli | uusi malli | valkoinen kohina |
+|---|---|---|---|---|
+| hienospektrin tasaisuus 6–14 kHz (dB) | −5…−6 | −12…−13 | −4…−8 | −2,5 |
+| osasävelten pysyvyys alle 7 kHz (korrelaatio jakson puoliskojen välillä) | 0,4 | 0,65–0,7 | 0,4–0,5 | 0 |
+| sama 7–15 kHz | 0,2 | 0,6–0,7 | 0,05–0,2 | 0 |
+| kaistojen verhon huojunta (dB) | 1,5–2,0 | 1,1–1,4 | 1,5–2,0 | 1,2–1,4 |
+
+Vanha ydin oli siis liian harva ja liian vakaa: 250 tasaista siniä kuulostaa kellomaiselta urulta eikä sihinältä.
+Oikeassa on tiheä, huojuva pohja ja sen päällä kymmeniä kapeita, voimakkaita osasäveliä (20–27 dB taustan
+yläpuolella, ryppäinä 3,8–4,1, 5,0, 5,8–6,0 ja 6,8–7,5 kHz), jotka antavat hatille sen tunnistettavan sävelen.
+Avoimessa hatissa on siksi nyt:
+
+- **1000 moodia tasaisesti hertseittäin** (`density` 0; ennen 250, yläpää harvempi), huojunta 0,7 ja siitä puolet
+  taajuusvaellusta, joten yläpään viivat eivät pysy paikallaan.
+- **64 mitattua kiinteää osasäveltä** (`partials`, 1 = mitattu taso, 0 = pois): taajuus, taso ja oma vaimeneminen.
+  Vain mitatut luvut, ei näytteitä.
+- **Roiske** (`splash`): ensimmäiset ~100 ms vaimenevat nopeammin (~100 dB/s) kuin runko (~72 dB/s).
+- Ytimen decay 0,82 s ja lievä `darken` (alle 3 kHz soi vähän pidempään), profiili sovitettu uudelleen.
+
+Tekstuurivirhe (yllä olevien tunnuslukujen painotettu ero) putosi 15,5 → 1,2 ja spektriero kuudesosaoktaaveittain
+viidessä aikaikkunassa 5,3 → 4,1 dB (kahden satunnaissiemenen välinen ero samalla mittarilla on 2,8 dB, eli
+lähemmäs ei pääse kopioimatta yksittäistä näytettä). Hattien ROM-kello vaihtelee koneittain: tämä kone 30,55 kHz,
+edellinen 31,57 kHz (0,57 puolisävelen ero); oletus on yhä 31,57 kHz, ja toisen saa `setSpeed (30550.0 / 31570.0)`.
+Muut tyypit (suljettu, crash, ride) ovat ennallaan. ROMin rakennus kestää avoimelle hatille nyt ~50 ms.
 
 **Kalibrointi (1.12.2026, toinen kierros):** Rob Royn 909-sarja (1995, kuiva, 44,1 kHz, koko kaista 22 kHz:iin asti;
 decay-nupin sarjat hateille, TUNE-sarjat crashille ja ridelle). Ensimmäisen kierroksen näytteet olivat 16 kHz:n

@@ -271,6 +271,12 @@ struct DelayLine
 //      peilautuvat 15,15 kHz:n ympäri eli ROM-taajuus ~30,3 kHz; crash ~35,4 kHz, ride ~37,4 kHz)
 //   4. ROM loppuu kesken (avoin hatti ~245 ms, crash ~1 s) -> äkillinen loppu kuten esikuvassa
 //   5. vasta sitten analoginen VCA-verho (Decay) ja ylipäästö
+// Avoin hatti on kalibroitu kahta oikeaa 909:ää vasten (2.12.2026). Toinen sarja paljasti, mikä pohjakohinassa
+// oli pielessä: oikea ydin on tiheämpi ja elävämpi kuin 250 vakaata moodia (hienospektrin tasaisuus -5 dB eikä
+// -12 dB, osasävelten pysyvyys 0,4 eikä 0,7), mutta sen päällä on kymmeniä kapeita, voimakkaita osasäveliä
+// (20–27 dB taustan yläpuolella, ryppäinä 3,8–7,5 kHz). Siksi avoimessa hatissa on nyt 1000 huojuvaa moodia
+// tasaisesti hertseittäin (density 0), mitatut kiinteät osasävelet (partials) ja lievä alun roiske (splash).
+// Hattien ROM on 16384 näytettä; kellotaajuus vaihtelee koneittain (mitattu 30,55 ja 31,57 kHz).
 // Toisto 8× ylinäytteistettynä ja 192-tappisella FIR:llä desimoituna, joten peilikuvat pysyvät oikeassa
 // paikassa eivätkä laskostu. ROMin rakentaminen vie ~10–40 ms: kutsu build() säätimiä muutettaessa
 // (ei joka näytteellä), mieluiten taustasäikeessä. Soitto on kevyttä.
@@ -304,6 +310,11 @@ public:
         int modes = -1;           // moodien määrä (-1 = tyypin oletus): vähemmän = helisevämpi, enemmän = sihisevämpi
         double shimmer = -1.0;    // moodien nopea huojunta (taajuus ja taso): elävä, sihisevä pinta (-1 = oletus)
         double bell = -1.0;       // kellon iskuosat (ride) 0..1 (-1 = oletus)
+        double splash = -1.0;     // alun roiske: koko ydin alkaa näin paljon voimakkaampana (kerroin 0..2) ja laskee
+                                  // splashTime-ajassa runkoon: kaksivaiheinen vaimeneminen (-1 = tyypin oletus)
+        double partials = -1.0;   // avoimen hatin mitatut kiinteät osasävelet 0..2 (1 = mitattu taso, 0 = pois; -1 = oletus)
+        double density = -9.0;    // moodien tiheyden eksponentti (tiheys ~ f^density): -1 = log-tasainen, 0 = tasan
+                                  // hertseittäin, yli 0 = yläpää tiheämpi ja alapää harvempi (-9 = tyypin oletus)
         uint32_t seed = 909;
         double eq[18] {};         // lisäys profiiliin (dB) kolmasosaoktaaveittain 400 Hz … 15 kHz
     };
@@ -372,6 +383,7 @@ public:
         const double fmS = sh.fmShare >= 0 ? std::clamp (sh.fmShare, 0.0, 1.0) : P.fm;
         const double atkMs = sh.attack >= 0 ? std::clamp (sh.attack, 0.0, 50.0) : P.attack;
         const double clickL = sh.click >= 0 ? std::clamp (sh.click, 0.0, 1.0) : P.click;
+        const double beta = sh.density > -5.0 ? std::clamp (sh.density, -1.5, 2.0) : P.beta;
         const double tiltAll = sh.tilt + P.tilt;
         const double swDecay = std::exp (-1.0 / (0.45 * rate));
         const double bloomT = P.bloomTime;
@@ -400,9 +412,9 @@ public:
         {
             // moodien tiheys ~ f^beta (levyssä moodeja on lähes tasaisesti hertseittäin, joten yläpäässä on
             // tiheämpää kuin log-jakaumassa: ilmava sihinä eikä harvoja viivoja). Amplitudi kompensoi tiheyden.
-            const double u = (k + rng.uni()) / M, b1 = kBeta + 1.0;
+            const double u = (k + rng.uni()) / M, b1 = std::abs (beta + 1.0) < 1e-3 ? 1e-3 : beta + 1.0;
             const double f0 = std::pow (std::pow (250.0, b1) + u * (std::pow (nyq, b1) - std::pow (250.0, b1)), 1.0 / b1);
-            const double amp = mNorm * gainAt (f0) * std::pow (f0 / 5000.0, -0.5 * kBeta) * (0.35 + 1.3 * rng.uni());
+            const double amp = mNorm * gainAt (f0) * std::pow (f0 / 5000.0, -0.5 * beta) * (0.35 + 1.3 * rng.uni());
             const double dk = sh.darken + P.darken;
             const double t60 = dec * (0.7 + 0.6 * rng.uni()) * std::pow (std::max (0.2, f0 / 3000.0), -dk);
             const double r = std::exp (-6.9078 / (t60 * rate));
@@ -439,6 +451,38 @@ public:
                 const double nr = re * cr - im * ci; im = re * ci + im * cr; re = nr;
                 x[(size_t) i] += im * am * (1.0 - bE) * sw;
                 if ((i & 255) == 0 && std::abs (re) + std::abs (im) < floorA) break;
+            }
+        }
+        // --- 1a2. kiinteät osasävelet: 909:n avoimen hatin ROMissa on kymmeniä kapeita, voimakkaita osasäveliä
+        //     (3,8–7,5 kHz:n ryppäät), jotka antavat sille tunnistettavan metallisen sävelen. Taajuudet, tasot ja
+        //     vaimenemiserot on mitattu oikeasta 909:stä (ROM-taajuudella 31,57 kHz); satunnaismoodit täyttävät loput.
+        {
+            const double lvl = sh.partials >= 0 ? std::clamp (sh.partials, 0.0, 2.0) : P.partials;
+            int count = 0; const Partial* tab = fixedPartials (sh.type, count);
+            const double baseRate = 60.0 / dec;          // ytimen vaimeneminen dB/s
+            for (int k = 0; k < count && lvl > 0; ++k)
+            {
+                const double f0 = tab[k].hz * std::pow (2.0, sh.tone);
+                if (f0 >= nyq) continue;
+                const double amp = kFixGain * lvl * std::pow (10.0, tab[k].db / 20.0);
+                const double dbs = std::max (15.0, baseRate - 0.6 * std::clamp (tab[k].late, -25.0, 25.0));   // oma vaimeneminen dB/s
+                const double r = std::pow (10.0, -dbs / (20.0 * rate));
+                const double ph0 = 2.0 * kPi * rng.uni();
+                double re = std::cos (ph0) * amp, im = std::sin (ph0) * amp;
+                const double jit = f0 * 0.0006 * (0.5 + rng.uni()), amDepth = 0.35 * shim;
+                double drift = 0, driftT = 0, am = 1, amT = 1, cr = 1, ci = 0;
+                for (int i = 0; i < n; ++i)
+                {
+                    if ((i % 32) == 0)
+                    {
+                        if (rng.uni() < 0.35) { driftT = rng.bi() * jit; amT = 1.0 - amDepth * rng.uni(); }
+                        drift += 0.5 * (driftT - drift); am += 0.5 * (amT - am);
+                        const double w = 2.0 * kPi * (f0 + drift) / rate;
+                        cr = r * std::cos (w); ci = r * std::sin (w);
+                    }
+                    const double nr = re * cr - im * ci; im = re * ci + im * cr; re = nr;
+                    x[(size_t) i] += im * am;
+                }
             }
         }
         // --- 1b. kohina kolmasosaoktaaveittain profiilin mukaan (pesu, rakeisuus)
@@ -500,6 +544,16 @@ public:
                     x[(size_t) i] += hit * 18.0 * k * v1 * e;
                     e *= rr;
                 }
+            }
+        }
+        // --- roiske: mitattu avoimesta hatista: ensimmäiset ~100 ms vaimenevat nopeammin (~100 dB/s) kuin runko (~72 dB/s)
+        {
+            const double sp = sh.splash >= 0 ? std::clamp (sh.splash, 0.0, 2.0) : P.splash;
+            if (sp > 0)
+            {
+                const double rr = std::exp (-1.0 / (std::max (0.005, P.splashTime) * rate));
+                double e = sp;
+                for (int i = 0; i < n && e > 1e-4; ++i) { x[(size_t) i] *= 1.0 + e; e *= rr; }
             }
         }
         // --- nousu: pehmeä alku (mitattu: oikean avoimen hatin ensimmäiset ~2,5 ms ovat runkoa hiljaisempia;
@@ -591,7 +645,15 @@ public:
 private:
     static constexpr int kTaps = 192;
     static constexpr double kBeta = -0.35;   // moodien tiheys ~ f^beta (log-jakauma olisi -1, tasainen 0)
-    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; };
+    struct Prof { double db[18]; double rate, len, decay, metal, bell; int modes; double darken, shimmer, hit, hitTime, bloom, bloomTime, swing, fm, tilt, attack, click; double beta = kBeta; double partials = 0.0; double splash = 0.0, splashTime = 0.04; };
+    struct Partial { double hz, db, late; };   // taajuus (Hz), taso (dB vahvimmasta), vaimenemisero (dB/s, + = soi pidempään)
+    static constexpr double kFixGain = 0.27;
+    static const Partial* fixedPartials (int type, int& count)
+    {
+        static const Partial open[] = { { 647, -15.0, -30 }, { 1017, -13.3, -15 }, { 1462, -11.1, 20 }, { 1481, -15.2, -30 }, { 1494, -14.2, 11 }, { 1554, -9.4, -13 }, { 1731, -8.9, 28 }, { 1752, -13.6, -26 }, { 1992, -14.4, 30 }, { 2228, -13.0, 7 }, { 2321, -11.9, -30 }, { 2365, -11.9, 30 }, { 2381, -11.7, 30 }, { 2690, -14.5, 20 }, { 3245, -11.7, 30 }, { 3280, -11.1, 26 }, { 3408, -13.1, -9 }, { 3563, -12.9, -14 }, { 3728, -13.7, -12 }, { 3750, -8.8, 30 }, { 3776, -9.9, 5 }, { 3796, -9.7, 19 }, { 3816, -5.2, -28 }, { 3940, -2.3, -19 }, { 3972, -14.3, -8 }, { 4003, -6.9, -30 }, { 4027, -7.7, 14 }, { 4118, -8.3, 2 }, { 4276, -11.2, 7 }, { 4382, -6.4, 29 }, { 4406, -11.9, 30 }, { 4967, -13.6, -30 }, { 4982, -2.7, -20 }, { 5008, -6.4, 14 }, { 5020, 0.0, -30 }, { 5217, -12.3, 3 }, { 5245, -9.2, 29 }, { 5379, -8.1, 30 }, { 5803, -5.9, 9 }, { 5864, -2.3, 20 }, { 5909, -8.4, -30 }, { 5942, -11.9, -8 }, { 6017, -8.1, -30 }, { 6211, -9.7, 18 }, { 6223, -6.9, 9 }, { 6238, -13.6, 6 }, { 6434, -8.5, 22 }, { 6793, -7.1, 13 }, { 6948, -4.0, 25 }, { 7052, -11.9, -25 }, { 7152, -6.0, 22 }, { 7483, -8.1, 23 }, { 7621, -12.4, 30 }, { 7679, -12.0, -7 }, { 8046, -8.8, 20 }, { 8111, -11.6, 22 }, { 9161, -10.8, 30 }, { 9216, -11.3, -7 }, { 9702, -12.8, -19 }, { 9728, -13.7, -30 }, { 9812, -14.2, 30 }, { 10190, -10.7, 29 }, { 10354, -12.1, 4 }, { 12009, -13.3, 20 } };
+        if (type == tOpen) { count = (int) (sizeof (open) / sizeof (open[0])); return open; }
+        count = 0; return nullptr;
+    }
     struct Lp { double a = 0.1, z = 0; double tick (double x) { z += a * (x - z); return z; } };
     static constexpr double kFc[18] = { 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 14000, 15000 };
     // ytimen spektriprofiilit (dB kolmasosaoktaaveittain ennen pitoa), kalibroitu 909-näytteitä vasten (koko ketju)
@@ -599,7 +661,7 @@ private:
     {
         static const Prof P[tTypeCount] = {
             { { -3, -15, 0, -24, -8, -18, -7, -21, -12, -12, -18, -10, -7, -10, -12, -15, -14, -18 }, 31570, 0.2595, 1, 1.0, 0, 350, 0, 0.5, 0.03, 0.008, 0.2, 0.004, 0.0, 0.1, 1.5, 1, 0.08 },
-            { { -5, -5, -3, -22, -3, -27, 0, -16, -11, -18, -2, -10, -9, -10, -11, -16, -16, -22 }, 31570, 0.519, 1, 1.0, 0, 250, 0, 0.5, 0.03, 0.015, 0.3, 0.008, 0.15, 0.1, 2.5, 4, 0.05 },
+            { { -10, -10.8, -7.1, -35.1, 0, -35.1, -1.7, -23.9, -11.9, -24.7, -4.1, -14.9, -11.8, -12.3, -14.1, -20.4, -25.4, -26.7 }, 31570, 0.519, 0.82, 1.0, 0, 1000, 0.15, 0.7, 0.03, 0.015, 0.3, 0.008, 0.15, 0.5, 2.5, 4, 0.05, 0.0, 1.0, 0.3, 0.03 },
             { { -22, -3, -26, -18, -18, -22, -38, -12, -14, -25, 0, -9, -9, -13, -6, -19, -21, -27 }, 33660, 0.9735, 10, 1.0, 0, 150, 0.45, 0.5, 0.03, 0.04, 0.5, 0.015, 0.5, 1.0, 0.0, 2.0, 0.15 },
             { { -26, -18, -24, -28, -27, -31, -13, -35, -23, -32, 0, -18, -17, -10, -10, -15, -17, -19 }, 38640, 0.848, 1.5, 0.85, 0.35, 250, 0, 0.5, 0.03, 0.02, 0.3, 0.05, 0.25, 1.0, 0.0, 0.8, 0.2 } };
         return P[std::clamp (t, 0, tTypeCount - 1)];

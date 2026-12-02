@@ -57,6 +57,21 @@ int main()
         for (int i = 0; i < 1000; ++i) { const float y = c.process (std::sin (i * 0.01f)); if (std::find (lv.begin(), lv.end(), y) == lv.end()) lv.push_back (y); }
         check (lv.size() <= 9, "murska 3 bittiä", (double) lv.size());
     }
+    { // avoin hatti: mitatut kiinteät osasävelet kuuluvat (vahvin ~5020 Hz erottuu), partials = 0 poistaa ne
+        auto peakAt = [&] (double partials) {
+            RomCymbal c; c.prepare (fs); auto sh = RomCymbal::defaults (RomCymbal::tOpen); sh.partials = partials; sh.bits = 16;
+            c.build (sh); c.setDecay (10.0); c.setHighpass (20.0); c.trigger (1.0f);
+            const int n = (int) (0.4 * fs); std::vector<double> x ((size_t) n);
+            for (auto& v : x) v = c.tick();
+            auto mag = [&] (double f) { double re = 0, im = 0; for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * 3.14159265358979 * i / n); re += w * x[(size_t) i] * std::cos (2 * 3.14159265358979 * f * i / fs); im += w * x[(size_t) i] * std::sin (2 * 3.14159265358979 * f * i / fs); } return std::sqrt (re * re + im * im); };
+            double pk = 0, bg = 0; int nb = 0;
+            for (double f = 5005; f <= 5035; f += 2.5) pk = std::max (pk, mag (f));
+            for (double f = 5100; f <= 5300; f += 12.5) { bg += mag (f); ++nb; }
+            return 20.0 * std::log10 (pk / (bg / nb + 1e-12));
+        };
+        const double on = peakAt (1.0), off = peakAt (0.0);
+        check (on > off + 6.0, "avoin hatti: kiinteä osasävel 5,02 kHz erottuu taustasta (dB enemmän kuin ilman)", on - off);
+    }
     { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
         for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
         {
