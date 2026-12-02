@@ -222,6 +222,15 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
   lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
 - Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
 
+### Sampler.h: rumpusamplerin ääni ja analyysi (`ksamp`)
+
+`ksamp::Voice` soittaa `SampleData`a: alue, häivytykset, takaperin, sävel (Hermite) ja sävelverho, AHD-verho,
+suodin (LP / HP / BP, verho, velocity), särö (soft, hard, fold) ja lo-fi. Pääominaisuus on **iskun ja rungon jako**
+ajan mukaan kahdella lukupäällä: kummallakin oma taso, iskulla oma sävel ja ajoitus, kuuntelu erikseen; samoilla
+asetuksilla tulos on täsmälleen alkuperäinen. `ksamp::analyze` laskee huipun, RMS:n, DC:n, perussävelen (YIN) ja
+transientin lopun (jakokohdan ehdotus). Ei JUCEa, ei varauksia äänisäikeessä. Käyttö: Pumin SAMPLE-generaattori.
+Testit: `tests/sampler_test.cpp`.
+
 ### LogicRhythm.h: rytmejä Boolen logiikalla (`klogic::Machine`)
 
 Biopower Audio Cerebellumin ja Xaoc Devicesin Leibniz-järjestelmän ideoista (ei kopio): kahdeksanbittinen laskuri
