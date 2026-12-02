@@ -222,6 +222,26 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
   lähtöön (SOFT, TUBE, TAPE, FOLD, HARD), ylipäästö ja alipäästö, **rumble** (kaiku → alipäästö → duckaus).
 - Testit: `tests/kicks_test.cpp` (loppusävel, 909:n pitch-verho mitattua vastaan, decay, choke, NES/GB-portaat, rumble).
 
+### Snares.h: virveli (`kdrum::Snare`)
+
+Virveli ilman näytteitä, reaaliaikaturvallinen (`prepare` → `trigger (Params)` → `tick`). Kuusi pyöreän kalvon moodia
+(suhteet 1, 1,593, 2,136, 2,296, 2,653, 3,598), sävelen pudotus iskussa, matto suodatetusta kohinasta. Viisi
+tavallisesta poikkeavaa ominaisuutta:
+
+- **Ehdollinen matto** (`rattle`, `thresh`, `buzz`): matto rämisee vain, kun kalvon liike ylittää kynnyksen. Kova isku
+  rämisee pitkään, hiljainen tuskin lainkaan. `buzz` sykkii räminää kalvon taajuudella.
+- **ROM-virveli** (`bits`, `romRate`): koko ääni pidon ja kvantisoinnin läpi ilman jälkisuodinta.
+- **Taputusvirveli** (`bursts`, `burstMs`): maton kohina 1–4 purskeena.
+- **Viritetty virveli** (`semis`): rungon sävel puolisävelinä, matto pysyy paikallaan.
+- **Lyöntikohta** (`position`, `rim`): keskellä ympyräsymmetriset moodit (tumma, kuiva), kehällä epäsymmetriset
+  (soiva, ohut); `rim` lisää kanttilyönnin kolme korkeaa osasäveltä.
+
+Testit: `tests/snares_test.cpp` (äärellisyys, ehdollisen maton riippuvuus iskun voimasta, viritys, lyöntikohta,
+purskeet, ROM-pito, stereoleveys, release).
+
+`Drums.h`: `NoiseGen`-tyyppi 8 on **909-metalli**: avoimen hatin ydin ilman iskua ja verhoa silmukkana
+(`ensureMetalNoise()` rakentaa taulukon kerran, ei äänisäikeessä). Käyttö: taputus, jonka purskeet ovat metallia.
+
 ### 909-symbaalit ilman näytteitä (`kdrum::RomCymbal`)
 
 TR-909:n hatit, crash ja ride ovat 6-bittisiä näytteitä oikeista symbaaleista, minkä takia useimmat

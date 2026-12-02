@@ -94,6 +94,10 @@ struct NoiseGen
     double ph[6] {}, inc[6] {};
     // NES-LFSR
     uint32_t reg = 1; double lph = 0, linc = 0.5; bool shortMode = false; float lout = 1;
+    // 909-metalli (tyyppi 8): symbaali-ROMin tasainen ydin silmukkana. Taulukko rakennetaan kerran muualla kuin
+    // äänisäikeessä (ensureMetalNoise()); ilman sitä tyyppi 8 on valkoista kohinaa.
+    inline static const float* romTab = nullptr; inline static int romLen = 0; inline static double romRate = 31570.0;
+    double romPos = 0, romInc = 1;
 
     void init (int t, double sampleRate, uint32_t seed, float velvetHz, float crackleHz, float metalHz, float lfsrHz)
     {
@@ -107,6 +111,7 @@ struct NoiseGen
             ph[i] = r.uni(); inc[i] = std::min (0.45, metalHz * ratio[i] / fs);
         }
         reg = 1 + (r.next() & 0x7ffe); lph = 0; linc = lfsrHz / fs; shortMode = (t == 7); lout = 1;
+        romPos = romLen > 2 ? (double) ((seed * 2654435761u) >> 8) / 16777216.0 * (romLen - 2) : 0.0;   // ei kuluta r:ää: muut kohinat pysyvät ennallaan romInc = std::clamp (romRate * (metalHz / 205.0) / fs, 0.05, 8.0);
     }
     static float blep (double t, double dt)
     {
@@ -173,6 +178,14 @@ struct NoiseGen
                 }
                 if (lph >= 1.0) lph -= std::floor (lph);
                 return lout * 0.3f;
+            }
+            case 8: // 909-metalli: symbaalin ydin (METAL TUNE 205 Hz = alkuperäinen vire)
+            {
+                if (romTab == nullptr || romLen < 4) return r.bi() * 0.52f;
+                const int i = (int) romPos; const float f = (float) (romPos - i);
+                const float y = romTab[i] + f * (romTab[i + 1 < romLen ? i + 1 : 0] - romTab[i]);
+                romPos += romInc; if (romPos >= romLen) romPos -= romLen;
+                return y * 1.6f;
             }
             default: return r.bi() * 0.52f; // valkoinen
         }
@@ -779,4 +792,26 @@ private:
     Lp hp;
 };
 
+// 909-metallikohinan taulukko NoiseGenin tyypille 8: avoimen hatin ydin ilman iskua, verhoa ja kvantisointia.
+// Kutsu kerran valmisteluvaiheessa (ei äänisäikeessä: rakennus vie ~60 ms). Toistuvat kutsut eivät tee mitään.
+inline void ensureMetalNoise()
+{
+    static const std::vector<float> tab = []
+    {
+        RomCymbal c; c.prepare (48000.0);
+        auto sh = RomCymbal::defaults (RomCymbal::tOpen);
+        sh.coreDecay = 10.0; sh.romLen = 0.6; sh.bits = 16; sh.attack = 0; sh.hit = 0; sh.click = 0; sh.bloom = 0; sh.swing = 0; sh.splash = 0; sh.romFlat = 0;
+        c.build (sh);
+        std::vector<float> t = c.romData();
+        // tasainen taso ja saumaton silmukka: loppu ristiinhäivytetään alkuun
+        const size_t n = t.size(), x = std::min<size_t> (2048, n / 4);
+        double e = 0; for (float v : t) e += (double) v * v;
+        const float g = (float) (0.3 / std::sqrt (e / std::max<size_t> (1, n) + 1e-20));
+        for (auto& v : t) v *= g;
+        for (size_t i = 0; i < x; ++i) { const float w = (float) i / (float) x; t[i] = w * t[i] + (1.0f - w) * t[n - x + i]; }
+        t.resize (n - x);
+        return t;
+    }();
+    NoiseGen::romTab = tab.data(); NoiseGen::romLen = (int) tab.size(); NoiseGen::romRate = 31570.0;
+}
 } // namespace kdrum

@@ -34,7 +34,13 @@ Ruoste, Pulsari, Kolme kappaletta, Morse, Mannerlaatta, Sanelukone) on toteutett
 
 Uudet ideat tähän.
 
-## Uusia rumpuideoita: taputus ja virveli (2.12.2026, harkittavaksi)
+## Uusia rumpuideoita: taputus ja virveli (2.12.2026, toteutettu samana päivänä)
+
+Tila: kaikki kymmenen on toteutettu. Virveli on `include/Snares.h` (`kdrum::Snare`, testit `tests/snares_test.cpp`),
+metallitaputuksen kohina on `NoiseGen`-tyyppi 8 (`ensureMetalNoise()`), ja loput taputusominaisuudet ovat Pumin
+moottorissa (`Source/Engine.h`: sointuresonaattorit, VEL > CROWD). Kimpoava ja imevä taputus onnistuivat jo olemassa
+olevilla säätimillä (SPACE SKEW, LEN SKEW, TONE SHIFT; SWELL), joten niistä tehtiin lähtöpisteet. Kuuntelukoe tekemättä.
+
 
 Tavoite: jotain, mitä muissa rumpusyntetisaattoreissa ei ole, mutta joka on silti tunnistettavasti taputus tai virveli.
 

@@ -112,6 +112,16 @@ int main()
         const double s0 = hf (0), s2 = hf (2), s3 = hf (3);
         check (s2 > 1.15 * s0 && s3 > 1.15 * s0, "aaltomuoto: kantti ja saha tuovat yläsäveliä (suhde siniin)", s2 / s0);
     }
+    { // 909-metallikohina (NoiseGen tyyppi 8): taulukko syntyy, taso järkevä, ei katkoa silmukan saumassa
+        ensureMetalNoise();
+        check (NoiseGen::romTab != nullptr && NoiseGen::romLen > 8000, "909-metalli: taulukko rakennettu (näytteitä)", NoiseGen::romLen);
+        NoiseGen g; g.init (8, fs, 3, 2000, 100, 205, 4000);
+        double e = 0, mx = 0, jump = 0; float prev = 0;
+        for (int i = 0; i < (int) (2.0 * fs); ++i) { const float v = g.tick(); e += (double) v * v; mx = std::max (mx, (double) std::abs (v)); if (i > 0) jump = std::max (jump, (double) std::abs (v - prev)); prev = v; }
+        const double rms = std::sqrt (e / (2.0 * fs));
+        check (rms > 0.2 && rms < 0.9 && mx < 4.0, "909-metalli: taso (rms)", rms);
+        check (jump < 3.0 * mx, "909-metalli: silmukan sauma ei napsahda (suurin hyppy / huippu)", jump / mx);
+    }
     { // RomCymbal: 6 bittiä -> ROMissa enintään 64 tasoa, ROM loppuu ajallaan, peilikuvat ROM-taajuuden puolikkaan ympärillä
         for (int ty = 0; ty < RomCymbal::tTypeCount; ++ty)
         {
