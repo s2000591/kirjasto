@@ -52,6 +52,41 @@ int main()
     check (std::abs (s.rootHz - 110.0) < 2.0, "analyysi: perussävel 110 Hz", s.rootHz);
     check (s.splitMs > 2.0 && s.splitMs < 12.0, "analyysi: jakokohta klikin lopussa (ms)", s.splitMs);
     check (s.peak > 0.7f && s.peak < 1.6f, "analyysi: huippu", s.peak);
+    check (s.splitFound, "analyysi: jako löytyi (isku + runko)", s.splitFound);
+    check (s.tonal > 0.8, "analyysi: sävelkorkeinen", s.tonal);
+    check (std::abs (s.glide) < 1.0, "analyysi: ei liukua (puolisäveliä)", s.glide);
+    for (double hz : { 45.0, 330.0, 880.0 })
+    {
+        const auto q = makeKick (hz);
+        check (std::abs (12.0 * std::log2 (q.rootHz / hz)) < 0.1, "analyysi: perussävel 45 / 330 / 880 Hz (Hz)", q.rootHz);
+    }
+    { // liukuva kick 160 -> 55 Hz (30 ms) + harmoninen: loppusävel, alkusävel ja liuku
+        SampleData k; k.rate = 44100; k.length = (int) (0.5 * k.rate); k.channels = 1; k.ch[0].resize ((size_t) k.length);
+        double ph = 0;
+        for (int i = 0; i < k.length; ++i)
+        {
+            const double t = i / k.rate, f = 55.0 + 105.0 * std::exp (-t / 0.012);
+            ph += 2 * kPi * f / k.rate;
+            k.ch[0][(size_t) i] = (float) ((0.8 * std::sin (ph) + 0.25 * std::sin (2 * ph)) * std::exp (-t * 7.0));
+        }
+        analyze (k);
+        check (std::abs (12.0 * std::log2 (k.rootHz / 55.0)) < 0.5, "analyysi: liukuvan kickin loppusävel 55 Hz", k.rootHz);
+        check (k.startHz > 90.0, "analyysi: liukuvan kickin alkusävel yli 90 Hz", k.startHz);
+        check (k.glide > 6.0, "analyysi: liuku yli 6 puolisäveltä", k.glide);
+    }
+    { // vaimeneva kohina (hatti): ei säveltä eikä jakoa
+        SampleData h; h.rate = 48000; h.length = (int) (0.3 * h.rate); h.channels = 1; h.ch[0].resize ((size_t) h.length);
+        uint32_t r = 7; double hp = 0, prev = 0;
+        for (int i = 0; i < h.length; ++i)
+        {
+            r = r * 1664525u + 1013904223u;
+            const double x = (r >> 8) / 8388608.0 - 1.0; hp = 0.9 * (hp + x - prev); prev = x;
+            h.ch[0][(size_t) i] = (float) (hp * std::exp (-i / h.rate * 20.0));
+        }
+        analyze (h);
+        check (h.rootHz == 0.0, "analyysi: kohinalla ei perussäveltä", h.rootHz);
+        check (! h.splitFound, "analyysi: kohinalla ei jakoa", h.splitFound);
+    }
     {
         int n; double c; hzToNote (110.0, n, c);
         check (n == 45 && std::abs (c) < 0.5, "nuotti: 110 Hz = A2 (45)", n);

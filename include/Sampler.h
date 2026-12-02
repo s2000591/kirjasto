@@ -27,8 +27,12 @@ struct SampleData
     double rate = 48000.0;
     // analyysi (analyze())
     float peak = 0.0f, rms = 0.0f, dc = 0.0f;
-    double rootHz = 0.0;           // perussävel (0 = ei löytynyt)
+    double rootHz = 0.0;           // perussävel = loppusävel, johon ääni asettuu (0 = ei sävelkorkeutta)
+    double startHz = 0.0;          // sävel rungon alussa (kickin ja tomin liu'un alku)
+    double glide = 0.0;            // liuku alusta loppuun puolisävelinä (+ = laskee)
+    double tonal = 0.0;            // 0..1: kuinka suuri osa rungosta on jaksollista
     double splitMs = 10.0;         // ehdotettu iskun ja rungon jakokohta
+    bool splitFound = false;       // jakokohta löytyi (isku + runko); kohinaäänillä (hatit, symbaalit) false
     double lengthMs() const { return length * 1000.0 / rate; }
 };
 
@@ -39,64 +43,257 @@ inline void hzToNote (double hz, int& note, double& cents)
     note = (int) std::lround (m); cents = (m - note) * 100.0;
 }
 
-// --- analyysi: huippu, RMS, DC, perussävel (YIN) ja transientin loppu
+namespace detail
+{
+// radix-2 FFT paikallaan (n = 2^k)
+inline void fft (double* re, double* im, int n)
+{
+    for (int i = 1, j = 0; i < n; ++i)
+    {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); }
+    }
+    for (int len = 2; len <= n; len <<= 1)
+    {
+        const double a = -2.0 * kPi / len, wr = std::cos (a), wi = std::sin (a);
+        for (int i = 0; i < n; i += len)
+        {
+            double cr = 1, ci = 0;
+            for (int k = 0; k < len / 2; ++k)
+            {
+                const int p = i + k, q = p + len / 2;
+                const double tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+                re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+                const double nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+            }
+        }
+    }
+}
+}
+
+// --- analyysi: huippu, RMS, DC, jakokohta ja sävelen seuranta
+//
+// Jakokohta: korkeiden taajuuksien (erotus) verho 0,5 ms:n ikkunoissa; ensimmäinen kohta huipun jälkeen, jossa se on
+// pudonnut 24 dB. Jako on "löytynyt" vain, jos koko äänen verho on samalla hetkellä vielä alle 18 dB huipusta eli
+// iskun jälkeen jää runko (kick, tomi, conga, virveli). Hateilla ja symbaaleilla kohina ja runko vaimenevat yhdessä.
+// Jos verho on pudonnut 12 .. 18 dB, jako hyväksytään vain sävelkorkeiselle äänelle (tomit, cowbellit).
+//
+// Sävel: YIN 5 ms:n välein (alipäästetty ja harvennettu kopio, ~9 kHz), 30 ms:n ikkuna, 35 .. 2000 Hz. Kehyksiä
+// seurataan lopusta alkuun, ja oktaavihypyt (2x / 0,5x naapuriin) taitetaan, joten kickin 150 -> 60 Hz:n liuku pysyy
+// yhtenäisenä. Loppusävel (rootHz) = kolmen viimeisen jaksollisen kehyksen mediaani (vain kehykset 30 dB:n sisällä
+// voimakkaimmasta), tarkennettuna täydellä näytetaajuudella. Alkusävel = ensimmäinen jaksollinen kehys.
+// Jos jaksollisia kehyksiä on energiasta alle 35 %, ääni ei ole sävelkorkeinen (rootHz = 0).
 inline void analyze (SampleData& s)
 {
     const int n = s.length;
+    s.rootHz = s.startHz = s.glide = s.tonal = 0.0; s.splitFound = false;
     if (n <= 0) return;
     auto mono = [&] (int i) { return s.channels > 1 ? 0.5f * (s.ch[0][(size_t) i] + s.ch[1][(size_t) i]) : s.ch[0][(size_t) i]; };
     double e = 0, sum = 0; float pk = 0;
     for (int c = 0; c < s.channels; ++c)
         for (int i = 0; i < n; ++i) { const float v = s.ch[c][(size_t) i]; pk = std::max (pk, std::abs (v)); e += (double) v * v; sum += v; }
     s.peak = pk; s.rms = (float) std::sqrt (e / ((double) n * s.channels)); s.dc = (float) (sum / ((double) n * s.channels));
-    // transientin loppu: korkeiden taajuuksien (erotus) verho 0,5 ms:n ikkunoissa; ensimmäinen kohta huipun jälkeen,
-    // jossa se on pudonnut 24 dB. Rajat 2 ms .. 80 ms ja enintään 40 % pituudesta.
+    // --- jakokohta
+    bool splitMaybe = false; double splitRaw = 10.0;
     {
         const int w = std::max (4, (int) (0.0005 * s.rate));
-        std::vector<double> env;
+        std::vector<double> env, full;
         for (int i = 1; i + w < n; i += w)
         {
-            double a = 0; for (int k = i; k < i + w; ++k) { const double d = mono (k) - mono (k - 1); a += d * d; }
-            env.push_back (std::sqrt (a / w));
+            double a = 0, f = 0;
+            for (int k = i; k < i + w; ++k) { const double d = mono (k) - mono (k - 1); a += d * d; f += (double) mono (k) * mono (k); }
+            env.push_back (std::sqrt (a / w)); full.push_back (std::sqrt (f / w));
         }
-        double mx = 0; size_t at = 0;
+        double mx = 0, fmx = 0; size_t at = 0;
         for (size_t i = 0; i < env.size() && i * w < (size_t) (0.05 * s.rate); ++i) if (env[i] > mx) { mx = env[i]; at = i; }
+        for (double v : full) fmx = std::max (fmx, v);
         size_t j = at;
         while (j < env.size() && env[j] > mx * 0.063) ++j;
         const double ms = (double) (j * (size_t) w) * 1000.0 / s.rate;
-        s.splitMs = std::clamp (ms, 2.0, std::min (80.0, 0.4 * s.lengthMs()));
+        const double cap = std::min (80.0, 0.4 * s.lengthMs());
+        s.splitMs = std::clamp (ms, 2.0, std::max (2.0, cap));
+        // runko jäljellä: koko verho jakokohdan ympärillä (±2 ikkunaa) alle 18 dB huipusta
+        double fr = 0;
+        for (size_t k = j > 2 ? j - 2 : 0; k < std::min (full.size(), j + 3); ++k) fr = std::max (fr, full[k]);
+        s.splitFound = ms < cap && fmx > 0 && fr > fmx * 0.25;
+        splitMaybe = ! s.splitFound && ms < cap && fmx > 0 && fr > fmx * 0.126;
+        if (! s.splitFound) s.splitMs = std::clamp (10.0, 2.0, std::max (2.0, cap));
+        splitRaw = std::clamp (ms, 2.0, std::max (2.0, cap));
     }
-    // perussävel: YIN rungosta (jakokohdan jälkeen), 30 .. 2000 Hz
+    // --- sävelen seuranta
     {
-        const int a = std::min (n - 1, (int) (std::max (s.splitMs, 5.0) * 0.001 * s.rate));
-        const int W = std::min ((int) (0.08 * s.rate), (n - a) / 2);
-        const int tMin = std::max (2, (int) (s.rate / 2000.0)), tMax = std::min (W - 1, (int) (s.rate / 30.0));
-        s.rootHz = 0.0;
-        if (W > 64 && tMax > tMin + 2)
+        // alipäästö 2 kHz (2. kertaluku) + DC-esto, harvennus ~9 kHz:iin
+        const int D = std::max (1, (int) (s.rate / 9000.0));
+        const double r = s.rate / D;
+        std::vector<double> y; y.reserve ((size_t) (n / D + 1));
         {
-            std::vector<double> d ((size_t) tMax + 2, 0.0);
-            for (int t = 1; t <= tMax + 1; ++t)
+            const double w0 = 2.0 * kPi * std::min (2000.0, 0.2 * s.rate) / s.rate, cw = std::cos (w0), al = std::sin (w0) / (2.0 * 0.7071);
+            const double b0 = (1 - cw) / 2 / (1 + al), b1 = (1 - cw) / (1 + al), a1 = -2 * cw / (1 + al), a2 = (1 - al) / (1 + al);
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0, hp = 0, hx = 0;
+            const double hk = std::exp (-2.0 * kPi * 20.0 / s.rate);
+            for (int i = 0; i < n; ++i)
             {
-                double acc = 0;
-                for (int i = 0; i < W; ++i) { const double x = mono (a + i) - mono (a + i + t); acc += x * x; }
-                d[(size_t) t] = acc;
-            }
-            // kumulatiivinen keskiarvonormitus
-            double run = 0; std::vector<double> dn (d.size(), 1.0);
-            for (int t = 1; t < (int) d.size(); ++t) { run += d[(size_t) t]; dn[(size_t) t] = run > 0 ? d[(size_t) t] * t / run : 1.0; }
-            int best = -1;
-            for (int t = tMin; t <= tMax; ++t)
-                if (dn[(size_t) t] < 0.15) { while (t + 1 <= tMax && dn[(size_t) t + 1] < dn[(size_t) t]) ++t; best = t; break; }
-            if (best > 0)
-            {
-                // parabolinen tarkennus
-                const double y0 = dn[(size_t) best - 1], y1 = dn[(size_t) best], y2 = dn[(size_t) best + 1];
-                const double den = y0 - 2 * y1 + y2;
-                const double tt = best + (std::abs (den) > 1e-12 ? 0.5 * (y0 - y2) / den : 0.0);
-                s.rootHz = s.rate / tt;
+                const double x = mono (i);
+                hp = hk * (hp + x - hx); hx = x;
+                const double o = b0 * hp + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                x2 = x1; x1 = hp; y2 = y1; y1 = o;
+                if (i % D == 0) y.push_back (o);
             }
         }
+        const int N = (int) y.size();
+        // matalan kaistan osuus koko energiasta: hatit ja symbaalit jäävät tästä pieniksi
+        double eLow = 0, eFull = 0;
+        for (double v : y) eLow += v * v;
+        eLow *= D;
+        for (int i = 0; i < n; ++i) eFull += (double) mono (i) * mono (i);
+        const double lowFrac = eFull > 0 ? eLow / eFull : 0.0;
+        // lyhytaikainen spektri: 50 ms Hann, nollatäyttö 4096, 5 ms välein; kehyksen voimakkain huippu 30 .. 2000 Hz
+        const int L = std::max (32, (int) (0.050 * r)), hop = std::max (1, (int) (0.005 * r)), F = 4096;
+        if (L > F) return;
+        constexpr int kC = 4;   // ehdokashuippuja kehystä kohti
+        struct Fr { double t, en; int nc; double hz[kC], m[kC]; double share, pick; };
+        std::vector<Fr> fr;
+        double emax = 0;
+        std::vector<double> re ((size_t) F), im ((size_t) F), mag ((size_t) F / 2), win ((size_t) L);
+        for (int i = 0; i < L; ++i) win[(size_t) i] = 0.5 - 0.5 * std::cos (2.0 * kPi * (i + 0.5) / L);
+        const int b0 = std::max (2, (int) (30.0 * F / r)), b1 = std::min (F / 2 - 2, (int) (2000.0 * F / r));
+        for (int a = 0; a + L < N && a < (int) (0.6 * r); a += hop)
+        {
+            double en = 0;
+            for (int i = 0; i < F; ++i) { re[(size_t) i] = i < L ? y[(size_t) (a + i)] * win[(size_t) i] : 0.0; im[(size_t) i] = 0.0; }
+            for (int i = 0; i < L; ++i) en += y[(size_t) (a + i)] * y[(size_t) (a + i)];
+            en /= L; emax = std::max (emax, en);
+            if (emax > 0 && en < emax * 1e-4) break;   // -40 dB
+            detail::fft (re.data(), im.data(), F);
+            double tot = 0;
+            for (int k = b0 - 1; k <= b1 + 1; ++k) { mag[(size_t) k] = re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k]; }
+            for (int k = b0; k <= b1; ++k) tot += mag[(size_t) k];
+            Fr f {}; f.t = (a + L * 0.5) / r; f.en = en;
+            // paikalliset huiput voimakkuusjärjestyksessä
+            std::vector<std::pair<double, int>> pk;
+            for (int k = b0; k <= b1; ++k)
+                if (mag[(size_t) k] > mag[(size_t) k - 1] && mag[(size_t) k] >= mag[(size_t) k + 1]) pk.push_back ({ mag[(size_t) k], k });
+            std::sort (pk.begin(), pk.end(), [] (auto& p, auto& q) { return p.first > q.first; });
+            const double lobe = 2.5 * F / L;   // pääkeilan puolileveys (bineinä)
+            double top = 0;
+            for (auto& [m, k] : pk)
+            {
+                if (f.nc >= kC || m < pk[0].first * 0.03) break;
+                bool near = false;
+                for (int c = 0; c < f.nc; ++c) if (std::abs (f.hz[c] * F / r - k) < lobe) near = true;
+                if (near) continue;
+                const double l0 = std::log (mag[(size_t) k - 1] + 1e-30), l1 = std::log (m + 1e-30), l2 = std::log (mag[(size_t) k + 1] + 1e-30);
+                const double den = l0 - 2 * l1 + l2, dk = std::abs (den) > 1e-12 ? std::clamp (0.5 * (l0 - l2) / den, -0.5, 0.5) : 0.0;
+                f.hz[f.nc] = (k + dk) * r / F; f.m[f.nc] = m; ++f.nc;
+                if (top == 0)
+                    for (int q = std::max (b0, (int) (k - lobe)); q <= std::min (b1, (int) (k + lobe)); ++q) top += mag[(size_t) q];
+            }
+            f.share = tot > 0 ? top / tot : 0.0;
+            fr.push_back (f);
+        }
+        // ankkuri: voimakkain kehys, jossa huippu on selvä (vähintään 35 % kaistan energiasta)
+        int anc = -1;
+        for (int k = 0; k < (int) fr.size(); ++k)
+            if (fr[(size_t) k].nc > 0 && fr[(size_t) k].share > 0.35 && (anc < 0 || fr[(size_t) k].en > fr[(size_t) anc].en)) anc = k;
+        double eAll = 0, eV = 0;
+        for (auto& f : fr) eAll += f.en;
+        if (anc >= 0)
+        {
+            auto& A = fr[(size_t) anc];
+            A.pick = A.hz[0];
+            // alioktaavi: jos puolet (tai kolmannes) pienemmällä taajuudella on huippu enintään 6 dB heikompana, se on perustaajuus
+            for (int dv : { 3, 2 })
+                for (int c = 1; c < A.nc; ++c)
+                    if (std::abs (std::log2 (A.hz[c] * dv / A.hz[0])) < 0.04 && A.m[c] > A.m[0] * 0.25) { A.pick = A.hz[c]; dv = 0; break; }
+            // seuranta ankkurista molempiin suuntiin: ehdokas, joka on lähinnä edellistä (log-taajuus)
+            auto follow = [&] (int dir)
+            {
+                double prev = A.pick; int gap = 0;
+                for (int k = anc + dir; k >= 0 && k < (int) fr.size(); k += dir)
+                {
+                    auto& f = fr[(size_t) k];
+                    int bc = -1; double bs = 1e9;
+                    for (int c = 0; c < f.nc; ++c)
+                    {
+                        const double dl = std::abs (std::log2 (f.hz[c] / prev));
+                        const double sc = dl - 0.1 * std::log10 (f.m[c] / f.m[0] + 1e-12);
+                        if (dl < 0.25 * (1 + gap) && sc < bs) { bs = sc; bc = c; }
+                    }
+                    if (bc < 0 || f.share < 0.1) { if (++gap > 4) break; continue; }
+                    gap = 0; f.pick = prev = f.hz[bc];
+                }
+            };
+            follow (-1); follow (1);
+            int nv = 0;
+            for (auto& f : fr) if (f.pick > 0) { eV += f.en; ++nv; }
+            s.tonal = (eAll > 0 ? eV / eAll : 0.0) * std::min (1.0, lowFrac / 0.6);
+            if (nv >= 3 && s.tonal >= 0.5)
+            {
+                for (auto& f : fr) if (f.pick > 0) { s.startHz = f.pick; break; }
+                std::vector<double> last; double tEnd = 0;
+                for (int k = (int) fr.size() - 1; k >= 0 && last.size() < 3; --k)
+                    if (fr[(size_t) k].pick > 0 && fr[(size_t) k].en > emax * 1e-3) { last.push_back (fr[(size_t) k].pick); if (tEnd == 0) tEnd = fr[(size_t) k].t; }
+                if (! last.empty())
+                {
+                    std::sort (last.begin(), last.end());
+                    double hz = last[last.size() / 2];
+                    // tarkennus täydellä näytetaajuudella: YIN-erotus jakson ympäriltä viimeisten kehysten kohdalla
+                    const int Wf = (int) (0.020 * s.rate), a0 = std::max (0, (int) ((tEnd - 0.01) * s.rate) - Wf / 2);
+                    const int t0 = (int) (s.rate / hz * 0.94), t1 = (int) (s.rate / hz * 1.06) + 1;
+                    if (a0 + Wf + t1 + 1 < n && t0 > 2)
+                    {
+                        std::vector<double> dd ((size_t) (t1 + 2), 0.0);
+                        for (int t = t0 - 1; t <= t1 + 1; ++t)
+                        {
+                            double acc = 0;
+                            for (int i = 0; i < Wf; ++i) { const double x = mono (a0 + i) - mono (a0 + i + t); acc += x * x; }
+                            dd[(size_t) t] = acc;
+                        }
+                        int g = t0; for (int t = t0; t <= t1; ++t) if (dd[(size_t) t] < dd[(size_t) g]) g = t;
+                        if (g > t0 && g < t1)
+                        {
+                            const double y0 = dd[(size_t) g - 1], y1 = dd[(size_t) g], y2 = dd[(size_t) g + 1], den = y0 - 2 * y1 + y2;
+                            hz = s.rate / (g + (std::abs (den) > 1e-12 ? std::clamp (0.5 * (y0 - y2) / den, -0.5, 0.5) : 0.0));
+                        }
+                    }
+                    s.rootHz = hz;
+                    // alkusävel aika-alueessa (50 ms:n spektri levittää nopean liu'un): alipäästö 3 x loppusävel,
+                    // nollakohtien välit 3 .. 12 ms:ssa
+                    {
+                        const double fc = std::clamp (3.0 * hz, 100.0, std::min (2000.0, 0.4 * r));
+                        const double w0 = 2.0 * kPi * fc / r, cw = std::cos (w0), al = std::sin (w0) / (2.0 * 0.7071);
+                        const double c0 = (1 - cw) / 2 / (1 + al), c1 = (1 - cw) / (1 + al), a1 = -2 * cw / (1 + al), a2 = (1 - al) / (1 + al);
+                        double x1 = 0, x2 = 0, y1 = 0, y2 = 0, last = -1, sumP = 0; int np = 0;
+                        const int iEnd = std::min (N, (int) (0.040 * r));
+                        for (int i = 0; i < iEnd; ++i)
+                        {
+                            const double o = c0 * y[(size_t) i] + c1 * x1 + c0 * x2 - a1 * y1 - a2 * y2;
+                            x2 = x1; x1 = y[(size_t) i];
+                            if (i > 0 && y1 < 0 && o >= 0 && i >= (int) (0.003 * r))
+                            {
+                                const double tz = i - 1 + y1 / (y1 - o);   // nousevan nollakohdan tarkka paikka
+                                if (last >= 0) { sumP += tz - last; ++np; }
+                                last = tz;
+                                if (tz > 0.012 * r && np > 0) break;
+                            }
+                            y2 = y1; y1 = o;
+                        }
+                        if (np > 0)
+                        {
+                            const double st = r * np / sumP;
+                            if (st > 0.7 * hz && st < 4.0 * hz) s.startHz = st;
+                        }
+                    }
+                    if (s.startHz <= 0) s.startHz = hz;
+                    s.glide = 12.0 * std::log2 (s.startHz / hz);
+                }
+            }
+        }
+        else s.tonal = 0.0;
     }
+    if (splitMaybe && s.rootHz > 0) { s.splitFound = true; s.splitMs = splitRaw; }
 }
 
 enum FilterType { fOff = 0, fLp, fHp, fBp, fCount };
