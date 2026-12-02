@@ -15,6 +15,28 @@ Kierrosten yksityiskohtaiset mittaustulokset ovat README:n symbaaliosiossa.
   siksi aina nopeudella `speed = 30550 / 31570`.
 - ROM on 16 384 näytettä ja loppuu noin 0,53 s:n kohdalla.
 
+## Miten 909-hatti syntyy (selkokielellä)
+
+Oikeassa 909:ssä hatti on lyhyt 6-bittinen äänite oikeasta pellistä, joka soitetaan muistipiiriltä. Malli rakentaa
+saman äänitteen laskemalla, ilman näytteitä:
+
+1. **Tausta.** Tuhat siniääntä eri taajuuksilla soi yhtä aikaa. Jokainen huojuu hieman sekä vireessä että
+   voimakkuudessa, joten summa kuulostaa metalliselta sihinältä eikä soinnulta.
+2. **Hatin "sävel".** Päälle tulee 64 voimakkaampaa siniääntä, joiden taajuudet ja voimakkuudet on mitattu oikeasta
+   909:stä. Niistä hatin tunnistaa 909:ksi.
+3. **Vaimeneminen kaistoittain.** Jokainen taajuusalue häipyy omaa mitattua tahtiaan: matala keskialue on iskussa
+   vahva ja katoaa nopeasti, diskantti soi tasaisesti loppuun.
+4. **Isku.** Alku noudattaa mitattua muotoa: kevyt kosketus, napsahdus, lyhyt notkahdus, ja täysi ääni noin
+   3 millisekunnin kohdalla. Diskantti on ensimmäiset 40 ms hieman koholla.
+5. **Äänite muistiin.** Tulos pakataan karkeaksi 6-bittiseksi äänitteeksi noin 31 kHz:n näytetaajuudella. Tästä
+   tulee 909:n rakeisuus.
+6. **Soitto.** Äänite soitetaan porrastettuna ilman pehmentävää suodinta, jolloin ylimpiin taajuuksiin syntyy
+   909:lle ominainen heleä "peilikuva". Vasta tämän jälkeen ääni vaimennetaan, joten rakeisuus hiljenee äänen
+   mukana eikä jää suhisemaan häntään.
+
+Vaiheet 1–5 lasketaan kerran, kun säädintä käännetään. Jokainen isku soittaa saman äänitteen, aivan kuten oikeassa
+koneessa. Sama kuvaus teknisin termein on seuraavassa osiossa.
+
 ## Mitä malli tekee (signaalitie)
 
 1. **Tausta: 1000 satunnaista osasäveltä ("moodia")** 250 Hz:stä ROMin Nyquist-taajuuteen. Jokaisella on oma taso,
