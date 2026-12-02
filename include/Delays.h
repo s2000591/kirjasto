@@ -740,6 +740,9 @@ private:
 //   setMod(syvyys 0..1, nopeus Hz): kellon modulaatio (vibrato/kuoro)
 //   setColor(kohina 0..1, kompanderi 0..1): kohina ja NE570-tyylinen 2:1-kompanderi, joka "hengittää"
 //   L ja R ovat omat linjansa, ja modulaatio on niissä vastakkaisessa vaiheessa.
+//   Kalibrointi (docs/kaikujen-kalibrointi.md): TR-505 + analoginen Moog-delay -pari (SampleRadar) ~ set(0.104, 0.62,
+//     mix 0.4), setStages(2) = 2048 astetta, setAntiAlias(1): toistot 105 ms:n välein, -4..-5 dB / toisto,
+//     painopiste pysyy ~1,25 kHz:ssä (taputus) kuten alkuperäisessä.
 // ===========================================================================
 class Bbd
 {

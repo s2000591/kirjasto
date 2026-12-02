@@ -2083,6 +2083,10 @@ private:
 //   set(pituus 0..1, decay s 0,3–8, sävy 0..1, chirp 0..1, drip 0..1, heilunta 0..1, jousia 1–3, mix)
 //     pituus = silmukan aika (~25–60 ms), chirp = dispersio (venytetyt allpassit; 0 = lähes kampa, 1 = vahva "piu"),
 //     drip = tulon esikorostus ja yliohjaus (surffikitaran tippa), heilunta = kova isku venyttää jousta
+//   Kalibrointi (docs/kaikujen-kalibrointi.md): Korg Superdrums + jousikaiku -pari (SampleRadar) ~ set(0.5, 4.5, 1.0,
+//     0.3, 0, 0, 1, mix): mitattu märän osan -5..-35 dB:n kaltevuus ~3,1 s ja kaista 10/50/90 % ~0,7 / 1,3 / 2,6 kHz
+//     (alkuperäinen 0,76 / 1,41 / 3,5 kHz; tone 1.0 on jo kirkkain). Huom. decay-asetus 4,5 s antaa ~3 s:n mitatun
+//     kaltevuuden, koska alku vaimenee nopeammin kuin häntä.
 // ===========================================================================
 class Jousi
 {

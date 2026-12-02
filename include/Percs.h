@@ -91,8 +91,11 @@ public:
         const int w = std::clamp (p.model, 0, mCount - 1);
         if (w == mCowbell)
         {
-            // 808: kanttiaallot 540 ja 800 Hz (parittomat harmoniset moodeina) -> kaistanpäästö ~2,6 kHz
-            const double fa = f0, fb = f0 * (800.0 / 540.0), bpf = f0 * (2640.0 / 540.0);
+            // 808: kanttiaallot 540 ja 800 Hz (parittomat harmoniset moodeina) -> kaistanpäästö ~2,6 kHz.
+            // TONE siirtää kaistanpäästöä (-1 = perussävelen kohdalle: 80-luvun ROM-cowbellit, kuten 707 ja 505,
+            // ovat perussävelvoittoisia), SPREAD venyttää kanttiaaltojen suhdetta (0 = 1,48).
+            const double fa = f0, fb = f0 * (800.0 / 540.0) * (1.0 + 0.4 * std::clamp (p.spread, -0.5, 0.5));
+            const double bpf = f0 * (2640.0 / 540.0) * std::exp2 (2.5 * tone);
             for (int osc = 0; osc < 2 && nm < kMax; ++osc)
                 for (int h = 1; h <= 15 && nm < kMax; h += 2)
                 {
