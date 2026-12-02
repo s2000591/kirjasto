@@ -16,7 +16,11 @@
 //   float y = s.tick (f / fs);            // vapaa
 //   float y = s.tick (f / fs, dm);        // sync: isäntä pyörähti dm näytettä (0..1) ennen tätä näytettä
 // Ulostulo noin ±1 (normalisoitu niin, ettei taso juuri muutu Mixin mukana).
-// JP-8000:n oma ylipäästö perustaajuudella on jätetty pois: tee se tarvittaessa perään.
+//
+// setAliasing(true) = JP-tila: sahat ovat naiiveja (ei BLEP-korjausta), joten ne laskostuvat kuten
+// alkuperäisessä ("ilmava", kirkas lofi-kiilto), ja summa kulkee 2-napaisen ylipäästön läpi
+// perustaajuudella (Szabon havainto), joka poistaa perustaajuuden alle laskostuneen karheuden.
+// Oletuksena false: siisti PolyBLEP ilman ylipäästöä.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -58,12 +62,27 @@ public:
         for (int i = 1; i < N; ++i) gain[i] = side * norm;
     }
 
+    void setAliasing (bool on) { if (on != raw) { raw = on; hz1 = hz2 = 0.0; } }
+    bool aliasing() const { return raw; }
+
     float tick (double inc, double syncD = -1.0)
     {
         double out = 0.0;
         for (int i = 0; i < N; ++i)
-            out += gain[i] * saw[i].tick (std::min (0.45, inc * ratio[i]), syncD);
-        return (float) out;
+            out += gain[i] * saw[i].tick (std::min (0.45, inc * ratio[i]), syncD, raw);
+        if (! raw) return (float) out;
+        // JP-8000:n ylipäästö perustaajuudella (TPT-SVF, Q 0,707); kerroin päivitetään vain sävelen muuttuessa
+        if (std::abs (inc - incHp) > 1.0e-4 * inc)
+        {
+            incHp = inc;
+            const double g = std::tan (3.14159265358979323846 * std::min (0.45, inc));
+            const double k = 1.41421356;
+            hpA1 = 1.0 / (1.0 + g * (g + k)); hpA2 = g * hpA1; hpK = k; hpG = g;
+        }
+        const double v1 = hpA1 * hz1 + hpA2 * (out - hz2);
+        const double v2 = hz2 + hpG * v1;
+        hz1 = 2.0 * v1 - hz1; hz2 = 2.0 * v2 - hz2;
+        return (float) (out - hpK * v1 - v2);
     }
 
     double detune() const { return det; }
@@ -74,11 +93,12 @@ private:
     struct Saw
     {
         double ph = 0.0, y1 = 0.0;
-        double tick (double inc, double dm)
+        double tick (double inc, double dm, bool raw)
         {
             double bef = 0.0, aft = 0.0;
             auto edge = [&] (double h, double d)
             {
+                if (raw) return;
                 d = std::clamp (d, 0.0, 1.0);
                 bef += 0.5 * h * d * d;
                 aft -= 0.5 * h * (1.0 - d) * (1.0 - d);
@@ -107,5 +127,7 @@ private:
     double ratio[N] { 1, 1, 1, 1, 1, 1, 1 };
     double gain[N] { 1, 0, 0, 0, 0, 0, 0 };
     double det = 0.5, mixAmt = 0.5;
+    bool raw = false;
+    double incHp = -1.0, hpA1 = 0, hpA2 = 0, hpK = 1.41421356, hpG = 0, hz1 = 0.0, hz2 = 0.0;
 };
 } // namespace kfx

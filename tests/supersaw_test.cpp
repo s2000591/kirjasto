@@ -41,6 +41,17 @@ int main()
         char b[96]; std::snprintf (b, 96, "PolyBLEP-sahat 1,5 kHz:llä: laskostuminen %.1f dB", a);
         check (a < -30.0, b);
     }
+    { // JP-tila: naiivit sahat laskostuvat selvästi enemmän, ylipäästö poistaa alapään (äärellinen)
+        Supersaw s; s.reset (3); s.set (0.0, 0.0); s.setAliasing (true);
+        const double f0 = 1500.0;
+        std::vector<double> x (1024);
+        bool fin = true;
+        for (int i = 0; i < 4800; ++i) s.tick (f0 / fs);
+        for (auto& v : x) { v = s.tick (f0 / fs); fin &= std::isfinite (v); }
+        const double a = aliasDb (x, f0, fs);
+        char b[96]; std::snprintf (b, 96, "JP-tila laskostuu (%.1f dB) ja on äärellinen", a);
+        check (fin && a > -25.0, b);
+    }
     { // taso pysyy suunnilleen samana Mixin ja Detunen mukana, äärellinen
         double lo = 1e9, hi = 0;
         bool fin = true;
