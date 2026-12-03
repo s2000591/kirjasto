@@ -34,6 +34,11 @@ Ruoste, Pulsari, Kolme kappaletta, Morse, Mannerlaatta, Sanelukone) on toteutett
 
 Uudet ideat tähän.
 
+- **Kellon muodot syntikoihin** (käyttäjä 3.12.2026, ei tehdä vielä): Kello-syntikan (modaaliresonaattori,
+  s2000591/kello) eri muodot (kappaleiden osasävelrakenteet) kirjaston palikaksi, jota muut syntikat voivat käyttää
+  äänilähteenä tai resonaattorina. Tarvittaessa sama metallisuuskäsittely kuin Pumin hi-hateissa (909-tyyppinen
+  metallinen osasävelten sekoitus ja suodatus), jotta sävy saadaan kirkkaasta kellosta kohti symbaalia.
+
 ## Uusia rumpuideoita: taputus ja virveli (2.12.2026, toteutettu samana päivänä)
 
 Tila: kaikki kymmenen on toteutettu. Virveli on `include/Snares.h` (`kdrum::Snare`, testit `tests/snares_test.cpp`),
