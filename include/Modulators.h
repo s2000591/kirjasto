@@ -306,13 +306,16 @@ public:
 
     void prepare (double sampleRate) { fs = sampleRate; reset(); }
     void reset() { for (auto& v : voice) v.on = false; next = -1; pulseOn = false; }
-    // pingSec 0.05..2.6, shape (Shape), delaySec 0.005..2.2, repeats 0..36, fade 0..1 (kaiun taso edelliseen
-    // nähden, 1 = ei vaimene), accel -1..1 (+ = välit lyhenevät kuin pomppivalla pallolla), darken 0..1
-    // (jokainen kaiku lyhyempi), jitter 0..1 (ajoituksen hajonta), threshold 0..1 (pulssilähdön vertailija)
+    // pingSec 0.01..2.6, shape (Shape), delaySec 0.005..2.2, repeats 0..36, fade 0..1 (kaiun taso edelliseen
+    // nähden, 1 = ei vaimene), accel -1..1 (oktaavia per kaiku: + = välit lyhenevät kuin pomppivalla pallolla,
+    // 1 = joka väli puolet edellisestä), darken 0..1 (jokainen kaiku lyhyempi), jitter 0..1 (ajoituksen hajonta),
+    // threshold 0..1 (pulssilähdön vertailija), pingFollow 0..1 (pingin pituus seuraa kaikuvälin muutosta:
+    // 1 = ping lyhenee samassa suhteessa kuin välit). Kun väli lyhenee alle 6 ms:n, pallo pysähtyy.
     void set (double pingSec, int shape, double delaySec, int repeats, double fade, double accel = 0,
-              double darken = 0, double jitter = 0, double threshold = 0.5)
+              double darken = 0, double jitter = 0, double threshold = 0.5, double pingFollow = 0)
     {
-        ping = std::clamp (pingSec, 0.05, 2.6); shp = std::clamp (shape, 0, (int) kShapes - 1);
+        follow = std::clamp (pingFollow, 0.0, 1.0);
+        ping = std::clamp (pingSec, 0.01, 2.6); shp = std::clamp (shape, 0, (int) kShapes - 1);
         dly = std::clamp (delaySec, 0.005, 2.2); reps = std::clamp (repeats, 0, 36);
         fd = std::clamp (fade, 0.0, 1.0); acc = std::clamp (accel, -1.0, 1.0);
         drk = std::clamp (darken, 0.0, 1.0); jit = std::clamp (jitter, 0.0, 1.0); thr = std::clamp (threshold, 0.01, 0.99);
@@ -328,10 +331,13 @@ public:
     {
         if (next >= 0 && --next <= 0)
         {
-            ++n; level *= fd; curPing *= (1.0 - 0.12 * drk);
-            if (level > 1e-4) start (level, std::max (0.01, curPing));
-            interval *= std::pow (2.0, -0.6 * acc);                    // kiihdytys: ±0,6 oktaavia per kaiku
-            next = n < reps && level > 1e-4 ? std::max (1LL, (long long) (jittered (std::clamp (interval, 0.003, 2.2)) * fs)) : -1;
+            ++n; level *= fd;
+            const double k = std::exp2 (-acc);                            // kiihdytys: ±1 oktaavi per kaiku
+            curPing *= (1.0 - 0.12 * drk) * std::pow (k, follow);
+            if (level > 1e-4) start (level, std::max (0.004, curPing));
+            interval *= k;
+            const bool stop = interval < 0.006;                           // pallo pysähtyy
+            next = n < reps && level > 1e-4 && ! stop ? std::max (1LL, (long long) (jittered (std::min (interval, 2.2)) * fs)) : -1;
         }
         double y = 0;
         for (auto& v : voice)
@@ -384,7 +390,7 @@ private:
             }
         }
     }
-    double fs = 48000, ping = 0.3, dly = 0.25, fd = 0.7, acc = 0, drk = 0, jit = 0, thr = 0.5;
+    double fs = 48000, ping = 0.3, dly = 0.25, fd = 0.7, acc = 0, drk = 0, jit = 0, thr = 0.5, follow = 0;
     int shp = 0, reps = 4, n = 0;
     double level = 1, interval = 0.25, curPing = 0.3;
     long long next = -1;
