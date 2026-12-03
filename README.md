@@ -658,6 +658,22 @@ vasteen suoraan kertoimista käyrän piirtämiseen. Säätö ei nollaa suotimen 
 Lähteet ja tausta: Giannoulis, Massberg & Reiss, *Digital Dynamic Range Compressor Design – A Tutorial and Analysis*
 (JAES 2012). Testit: `tests/comps_test.cpp`.
 
+## Vaiheenkiertäjä (`Phase.h`, `kfx::Vaihekierto`)
+
+Kickin ja basson yhteensovitukseen (psytrance-tyyli: kickin häntä ja basso samalla taajuusalueella).
+
+- **ROTATE 0–360°**: sama vaihekierto kaikilla taajuuksilla, taajuusvaste ei muutu (PEQ979-tyyppinen). Hilbertin
+  all-pass-pari (Olli Niemitalo, 2 × 4 2. asteen osaa), 90° ± 1° välillä 40 Hz – 8 kHz 48 kHz:llä.
+  Lähtö = A cos θ + B sin θ. Käyttö: kiertämällä basson vaihetta kickin hännän suhteen summa voi vahvistua tai
+  sammua; myös epäsymmetrisen aaltomuodon huippujen tasaamiseen ennen kompressoria.
+- **DISPERSE** (`stages` 0–32, `dispHz`, `dispQ`): ketju samanlaisia 2. asteen all-pass-suotimia (Disperser-tyyppinen),
+  ryhmäviive kasautuu taajuudelle, isku venyy chirpiksi.
+- **BAND** (`bandHz`, 0 = koko signaali): käsitellään vain LR4-jaon alapuoli, yläpää koskematon.
+- Neutraali (0° tai 360°, ei dispersiota) ohitetaan kokonaan. Kulmat 1–359° kulkevat Hilbert-parin läpi, joten 0 → 1°
+  on pieni vaihehyppy (pari on itsessään all-pass).
+
+Testit: `tests/phase_test.cpp`.
+
 ## Spektriefektit (`Spectral.h`, nimiavaruus `kfx`)
 
 Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen rekonstruktio, viive = ikkunan pituus).
@@ -768,6 +784,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 3.12.2026
+- `Phase.h`: vaiheenkiertäjä (ROTATE, DISPERSE, BAND) kickin ja basson yhteensovitukseen.
 
 - `Comps.h`: kompressorimallit (CLEAN, FET, FET ALL, OPTO, VCA BUS, VARI-MU) ja tarkka monikaista.
 - `ParamEq.h`: 3-kaistainen parametrinen EQ vastekäyrineen.

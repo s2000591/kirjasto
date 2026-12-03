@@ -72,3 +72,13 @@ Virveli (Pumissa ei ole vielä virveligeneraattoria):
 4. **Viritetty virveli:** rungon sävel seuraa nuottia ja matto pysyy paikallaan: melodiset fillit ja rullaukset.
 5. **Lyöntikohta:** yksi säädin kehältä keskelle muuttaa moodien painotusta (kehällä soiva ja ohut, keskellä tumma
    ja kuiva), toinen säädin kantista (rimshot) kalvoon.
+
+
+## Psytrance-kick ja basso (YouTube-video, 3.12.2026)
+
+- **Tehty:** vaiheenkiertäjä `Phase.h` (ROTATE, DISPERSE, BAND).
+- **Tehty / työn alla:** oskillaattorien aloitusvaihe bassosyntikoihin (FREE / RESET / AT EDGE): Happo, Juniper.
+- **Idea:** Monikaistaan valinnainen vaihekierto alakaistalle (kickin ja basson yhteinen alue).
+- **Idea:** "kick-basso-kohdistin": analysoi kickin hännän vaiheen nuotin alussa ja ehdottaa basson kulmaa.
+- Videon pointti: kick viritetään kappaleen sävellajiin 45–50 Hz:n tienoille, jotta häntä ja basso eivät riitele.
+  Vaihtoehto on lyhentää kickin häntä ja antaa basson hoitaa alapää (pää ja häntä erillään).
