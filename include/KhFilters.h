@@ -13,6 +13,10 @@
 //       (Korg MS style). Low input gain = polite and clean,
 //       high input gain = biting and woolly.
 //
+//   MuoviFilter      — deliberately "plastic" early-2000s digital filter (biquad
+//       direct form, 32-sample coefficient steps, float, no nonlinearity,
+//       musicdsp "Moog VCF"): a period sound and a reference point.
+//
 // Neither module has a public schematic; these are character models built
 // from the makers' descriptions, not circuit emulations.
 //
@@ -582,6 +586,103 @@ private:
         for (int i = 0; i < 4; ++i) s[i] = 2.0 * y[i] - s[i];
         return y[3] * outGain;
     }
+};
+
+
+// ---------------------------------------------------------------------------------------------------
+// MuoviFilter — tahallisesti 2000-luvun alun "muovinen" digitaalinen suodin (SynthEdit- ja freeware-
+// aikakausi) vertailukohdaksi ja omaksi soundikseen. Kaikki aikakauden tyypilliset ratkaisut:
+//   * float-tarkkuus (tila ja kertoimet), ei ylinäytteistystä
+//   * kertoimet päivitetään vain 32 näytteen välein ilman pehmennystä (porrastus kuuluu modulaatiossa)
+//   * ei epälineaarisuutta ytimessä; lopussa kova digitaalinen leikkaus (±1 drive-vahvistuksen jälkeen)
+// Tilat:
+//   0 = RBJ-cookbook-biquad 12 dB/okt, suora muoto I (staattiseksi EQ:ksi tehty rakenne, moduloituna nykii)
+//   1 = kaksi samaa biquadia peräkkäin, 24 dB/okt (resonanssipiikki "potenssiin kaksi": kapea ja lasinen)
+//   2 = musicdsp.org:n kuuluisa "Moog VCF" (Stilson–Smith-approksimaatio, yksikköviive takaisinkytkennässä,
+//       kuutiollinen leikkaus vain lopussa): resonanssi ja viritys elävät cutoffin mukana
+class MuoviFilter
+{
+public:
+    enum Mode { biquad12 = 0, biquad24, musicdspMoog, kModes };
+    static const char* modeName (int m)
+    {
+        static const char* n[] = { "Muovi 12 dB", "Muovi 24 dB", "Muovi Moog" };
+        return m >= 0 && m < kModes ? n[m] : "?";
+    }
+    static constexpr int kBlock = 32;
+
+    void prepare (double sampleRate) { fs = (float) sampleRate; reset(); }
+    void reset()
+    {
+        for (auto& b : bq) b = {};
+        m1 = m2 = m3 = m4 = mx = my1 = my2 = my3 = 0; count = 0;
+    }
+    void setMode (int m) { const int mm = std::clamp (m, 0, (int) kModes - 1); if (mm != mode) { mode = mm; reset(); } }
+    // cutoff Hz, reso 0..1, drive 0..1 (tulovahvistus ennen kovaa leikkausta)
+    void set (double cutoffHz, double reso, double drive)
+    {
+        tc = (float) cutoffHz; tr = (float) std::clamp (reso, 0.0, 1.0); gain = 1.0f + 3.0f * (float) std::clamp (drive, 0.0, 1.0);
+    }
+    float process (float x)
+    {
+        if (count == 0) update();                 // 2000-luvun säästö: kertoimet vain lohkon alussa
+        count = (count + 1) % kBlock;
+        x *= gain;
+        float y;
+        if (mode == musicdspMoog)
+        {
+            const float in = x - r * m4;
+            m1 = in * p + mx * p - k * m1;
+            m2 = m1 * p + my1 * p - k * m2;
+            m3 = m2 * p + my2 * p - k * m3;
+            m4 = m3 * p + my3 * p - k * m4;
+            m4 = m4 - m4 * m4 * m4 / 6.0f;
+            mx = in; my1 = m1; my2 = m2; my3 = m3;
+            y = m4;
+        }
+        else
+        {
+            y = bq[0].tick (x, c);
+            if (mode == biquad24) y = bq[1].tick (y, c);
+        }
+        if (! std::isfinite (y)) { reset(); y = 0; }
+        return std::clamp (y, -1.0f, 1.0f) / std::sqrt (gain);   // kova digitaalinen leikkaus
+    }
+
+private:
+    struct Coef { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
+    struct Df1
+    {
+        float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        float tick (float x, const Coef& c)
+        {
+            const float y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+            x2 = x1; x1 = x; y2 = y1; y1 = y; return y;
+        }
+    };
+    void update()
+    {
+        const float f = std::clamp (tc, 10.0f, 0.49f * fs);
+        if (mode == musicdspMoog)
+        {
+            const float ff = 2.0f * f / fs;
+            k = 3.6f * ff - 1.6f * ff * ff - 1.0f;
+            p = (k + 1.0f) * 0.5f;
+            const float scale = std::exp ((1.0f - p) * 1.386249f);
+            r = tr * scale;
+        }
+        else
+        {
+            const float q = 0.7071f + 24.0f * tr * tr;                 // tyypillinen "Q"-nuppi
+            const float w = 2.0f * 3.14159265f * f / fs, cs = std::cos (w), al = std::sin (w) / (2.0f * q), a0 = 1.0f + al;
+            c.b0 = (1.0f - cs) * 0.5f / a0; c.b1 = (1.0f - cs) / a0; c.b2 = c.b0; c.a1 = -2.0f * cs / a0; c.a2 = (1.0f - al) / a0;
+        }
+    }
+    float fs = 48000, tc = 1000, tr = 0, gain = 1;
+    int mode = 0, count = 0;
+    Coef c;
+    Df1 bq[2];
+    float k = 0, p = 0, r = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0, mx = 0, my1 = 0, my2 = 0, my3 = 0;
 };
 
 } // namespace kh
