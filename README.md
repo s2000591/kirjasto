@@ -634,6 +634,30 @@ Omia toteutuksia yleisistä menetelmistä (ei valmistajien piirejä tai firmware
 | `kfx::Pumppu` | Sidechain-pumppu ilman sivuketjua: tempoon tahdistettu käyrä, tai **Kuuntele**: tulon iskut laukaisevat | `set(syvyys, palautus, muoto, jakso iskuina, isku ms)`, `setListen` |
 | `kfx::Transientti` | Differentiaaliverho (SPL-henkinen): isku ja sustain −1..1 | `set(isku, sustain, ulos dB)` |
 
+## Kompressorimallit, monikaista ja parametrinen EQ (`Comps.h`, `ParamEq.h`, nimiavaruus `kfx`)
+
+`kfx::KompMalli`: yksi runko, kuusi luonnetta, samat nupit kaikissa (THRESHOLD, RATIO, ATTACK, RELEASE, MAKEUP, MIX).
+Ei kopioita laitteista vaan niiden käytös: topologia, tunnistin, polvi, aikavakioiden riippuvuus soitosta ja
+hienovarainen väri. RATIO tarkoittaa kaikissa samaa (feedback-mallien silmukka on kalibroitu siihen).
+
+| Malli | Esikuva | Käytös |
+|---|---|---|
+| CLEAN | puhdas VCA | feed-forward, huippu, 2 dB:n polvi, ajat sellaisinaan |
+| FET | 1176 | feedback, isku 20–800 µs, parittomia harmonisia vaimennuksen mukana |
+| FET ALL | 1176 "all buttons" | lähes ääretön suhde, polvi ylittää, herkkä tunnistin, selvä väri ja pumppaus |
+| OPTO | LA-2A | feedback, RMS, hyvin pehmeä, isku ~10 ms, kaksivaiheinen palautuminen ja muisti |
+| VCA BUS | SSL-väylä | feed-forward, kova polvi, auto-release (piikki nopeasti, pitkä hitaasti) |
+| VARI-MU | Fairchild | suhde kasvaa tason mukana, erittäin pehmeä, parilliset harmoniset |
+
+`kfx::Monikaista`: kolme kaistaa (LR4, summa tasainen), kullakin KompMalli. Nupit LOW, MID, HIGH (kaistan määrä,
+automaattinen tasonkorjaus), SPEED ja MIX sekä jakotaajuudet ja malli. Rinnakkainen sekoitus vaihekorjattuna.
+
+`kfx::ParamEq`: enintään 3 kaistaa (LOW CUT, LOW SHELF, PEAK, HIGH SHELF, HIGH CUT), `magnitudeDb(hz)` laskee
+vasteen suoraan kertoimista käyrän piirtämiseen. Säätö ei nollaa suotimen tilaa (ei napsua).
+
+Lähteet ja tausta: Giannoulis, Massberg & Reiss, *Digital Dynamic Range Compressor Design – A Tutorial and Analysis*
+(JAES 2012). Testit: `tests/comps_test.cpp`.
+
 ## Spektriefektit (`Spectral.h`, nimiavaruus `kfx`)
 
 Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen rekonstruktio, viive = ikkunan pituus).
@@ -742,6 +766,12 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 3.12.2026
+
+- `Comps.h`: kompressorimallit (CLEAN, FET, FET ALL, OPTO, VCA BUS, VARI-MU) ja tarkka monikaista.
+- `ParamEq.h`: 3-kaistainen parametrinen EQ vastekäyrineen.
+- `Sampler.h`: interpoloinnin laatukytkin, taajuusjako ja iskun ja rungon ketjut.
 
 ## Muutokset 2.12.2026
 
