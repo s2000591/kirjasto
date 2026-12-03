@@ -674,6 +674,14 @@ Kickin ja basson yhteensovitukseen (psytrance-tyyli: kickin häntä ja basso sam
 
 Testit: `tests/phase_test.cpp`.
 
+## Aikavenytys (`Stretch.h`, `kfx::Venytys`)
+
+Vanhan samplerin rakeinen time stretch (jungle-virvelin venytetty, surisevan sointuva häntä). Tulo rengaspuskuriin,
+lukukohta etenee nopeudella 1 / STRETCH (1–16), siitä soitetaan Hann-jyviä (GRAIN 5–200 ms, 2 limittäin).
+Sävel säilyy; jyvien toisto antaa hännälle noin 2000 / GRAIN Hz:n sointuvan pörinän. Isku tunnistetaan verhosta, ja
+jokainen isku venytetään alusta. JITTER hajottaa jyvien paikkaa. STRETCH 1 tai MIX 0 = ohitus.
+Testit: `tests/stretch_test.cpp`.
+
 ## Spektriefektit (`Spectral.h`, nimiavaruus `kfx`)
 
 Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen rekonstruktio, viive = ikkunan pituus).
@@ -784,6 +792,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 3.12.2026
+- `Stretch.h`: rakeinen aikavenytys (jungle-virvelin time stretch).
 - `Phase.h`: vaiheenkiertäjä (ROTATE, DISPERSE, BAND) kickin ja basson yhteensovitukseen.
 
 - `Comps.h`: kompressorimallit (CLEAN, FET, FET ALL, OPTO, VCA BUS, VARI-MU) ja tarkka monikaista.
