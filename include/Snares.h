@@ -50,6 +50,10 @@ public:
         double width = 0.3;       // maton stereoleveys
         double vel = 1.0;         // 0..1 (vaikuttaa rungon tasoon ja sitä kautta ehdolliseen mattoon)
         double velWire = 0.4;     // velocityn vaikutus maton tasoon (oma verho)
+        double wireDamp = 0.0;    // 0..1: maton häntä tummenee vaimetessaan (alipäästö 16 kHz -> jopa 700 Hz). Mitattu: oikeiden
+                                  // virvelien painopiste laskee tai pysyy hännässä; ilman tätä häntä kirkastuu, kun runko sammuu.
+        double holdMs = 0.0;      // 0..80 ms: runko ja matto pysyvät täydellä tasolla ennen vaimenemista (tiivis, kompressoitu
+                                  // virveli: iskun osuus koko energiasta pienenee)
     };
 
     void prepare (double sampleRate) { fs = sampleRate; on = false; }
@@ -89,6 +93,8 @@ public:
         wireR = std::exp (-6.9078 / (std::max (5.0, p.wireMs) * 0.001 * fs));
         shortR = std::exp (-6.9078 / (std::max (1.0, std::min (p.burstMs * 0.9, 12.0)) * 0.001 * fs));
         wireE = 1.0; burstIdx = 0; burstPos = 0;
+        holdN = (int) (std::clamp (p.holdMs, 0.0, 80.0) * 0.001 * fs); wireHold = nb == 1 ? holdN : 0;
+        damp = std::clamp (p.wireDamp, 0.0, 1.0); dA = 1.0; dM = dS = dM2 = dS2 = 0.0;
         setSvf (wf, std::clamp (p.wireHz, 300.0, 0.45 * fs), 0.7 + 2.3 * (1.0 - std::clamp (p.wireTone, 0.0, 1.0)));
         wsM = {}; wsS = {};
         follow = 0; followR = std::exp (-1.0 / (0.004 * fs));
@@ -124,7 +130,7 @@ public:
             o.ph += o.f * mul / fs; if (o.ph >= 1.0) o.ph -= std::floor (o.ph);
             body += o.a * o.e * std::sin (2.0 * kPi * o.ph);
             bodyEnv += o.a * o.e;
-            o.e *= o.r;
+            if (t >= holdN) o.e *= o.r;
             if (k == 0) fundPhase = o.ph;
         }
         body *= velBody;
@@ -136,9 +142,9 @@ public:
                 rim += o.a * o.e * std::sin (2.0 * kPi * o.ph); rimEnv += o.a * o.e; o.e *= o.r;
             }
         // --- matto: oma verho (purskeet) ja ehdollinen verho (kalvon liike kynnyksen yli)
-        if (burstIdx < nb - 1) { if (++burstPos >= burstN) { burstPos = 0; ++burstIdx; wireE = 1.0; } }
+        if (burstIdx < nb - 1) { if (++burstPos >= burstN) { burstPos = 0; ++burstIdx; wireE = 1.0; if (burstIdx == nb - 1) wireHold = holdN; } }
         const double ownEnv = wireE * velWireG;
-        wireE *= burstIdx < nb - 1 ? shortR : wireR;
+        if (burstIdx < nb - 1) wireE *= shortR; else if (wireHold > 0) --wireHold; else wireE *= wireR;
         const double mag = std::abs (body) + 0.6 * std::abs (rim);
         follow = mag > follow ? mag : follow * followR;
         const double th = std::clamp (p.thresh, 0.0, 0.9);
@@ -151,7 +157,12 @@ public:
             wEnv *= (1.0 - p.buzz) + p.buzz * 2.2 * s * s;
         }
         const double nM = rng.bi(), nS = rng.bi();
-        const double wM = svf (wf, wsM, nM, p.wireTone), wS = svf (wf, wsS, nS, p.wireTone);
+        double wM = svf (wf, wsM, nM, p.wireTone), wS = svf (wf, wsS, nS, p.wireTone);
+        if (damp > 0.0)
+        {
+            if ((t & 15) == 0) dA = 1.0 - std::exp (-2.0 * kPi * std::min (0.45 * fs, 16000.0 * std::pow (700.0 / 16000.0, damp * (1.0 - std::sqrt (wireE)))) / fs);
+            dM += dA * (wM - dM); dM2 += dA * (dM - dM2); wM = dM2; dS += dA * (wS - dS); dS2 += dA * (dS - dS2); wS = dS2;   // 12 dB / okt
+        }
         const double wg = p.wire * wEnv * 0.9;
         // --- napsahdus
         double snap = 0.0;
@@ -193,6 +204,7 @@ public:
 
 private:
     static constexpr int kModes = 6;
+    int holdN = 0, wireHold = 0; double damp = 0, dA = 1, dM = 0, dS = 0, dM2 = 0, dS2 = 0;
     static constexpr double kOut = 0.5;
     struct Osc { double f = 0, a = 0, r = 0, ph = 0, e = 0; };
     struct SvfC { double a1 = 0, a2 = 0, a3 = 0, k = 1; };

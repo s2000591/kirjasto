@@ -94,6 +94,18 @@ int main()
         double d2 = 0; for (size_t i = 0; i < l2.size(); ++i) d2 = std::max (d2, (double) std::abs (l2[i] - r2[i]));
         check (d2 > 0.05, "width 1: stereo (suurin ero)", d2);
     }
+    { // WIRE DAMP: hännän yläpää vaimenee (nollanylitysten tiheys 100-150 ms laskee), alku ei muutu
+        auto zc = [&] (const std::vector<float>& y, double a, double b) { int z = 0; for (size_t i = (size_t) (a * fs) + 1; i < (size_t) (b * fs) && i < y.size(); ++i) if (y[i - 1] < 0 && y[i] >= 0) ++z; return z / (b - a); };
+        Snare::Params p; p.body = 0; p.snap = 0; p.wireMs = 400; p.wireTone = 0.5; p.lp = 20000;
+        auto y0 = render (p, fs); p.wireDamp = 1.0; auto y1 = render (p, fs);
+        check (zc (y1, 0.1, 0.15) < 0.6 * zc (y0, 0.1, 0.15) && zc (y1, 0.0, 0.004) > 0.8 * zc (y0, 0.0, 0.004), "wire damp: häntä tummenee (nollanylitysten suhde hännässä)", zc (y1, 0.1, 0.15) / zc (y0, 0.1, 0.15));
+    }
+    { // HOLD: taso pysyy pidon ajan, iskun osuus energiasta pienenee
+        Snare::Params p; p.snap = 0.3;
+        auto y0 = render (p, fs); p.holdMs = 30; auto y1 = render (p, fs);
+        auto share = [&] (const std::vector<float>& y) { double a = 0, b = 0; for (size_t i = 0; i < y.size(); ++i) { b += y[i] * y[i]; if (i < (size_t) (0.005 * fs)) a += y[i] * y[i]; } return a / b; };
+        check (share (y1) < 0.6 * share (y0) && rms (y1, fs, 0.02, 0.028) > 1.5 * rms (y0, fs, 0.02, 0.028), "hold: iskun osuus pienenee (5 ms / koko)", share (y1));
+    }
     { // release katkaisee
         Snare s; s.prepare (fs); Snare::Params p; p.wireMs = 2000; p.bodyMs = 2000; s.trigger (p, 1);
         float l, r; for (int i = 0; i < 2000; ++i) s.tick (l, r);

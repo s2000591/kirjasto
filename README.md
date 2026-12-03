@@ -792,6 +792,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 3.12.2026
+- `Snares.h`: `wireDamp` (maton häntä tummenee, 12 dB / okt alipäästö 16 kHz → 700 Hz verhon mukana) ja `holdMs` (runko ja matto pysyvät täydellä tasolla ennen vaimenemista: tiivis virveli). Oletukset 0 = ennallaan.
 - `Stretch.h`: rakeinen aikavenytys (jungle-virvelin time stretch).
 - `Phase.h`: vaiheenkiertäjä (ROTATE, DISPERSE, BAND) kickin ja basson yhteensovitukseen.
 
