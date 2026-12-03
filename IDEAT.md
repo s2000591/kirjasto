@@ -11,6 +11,13 @@ Kaikki aiemmat kirjastoideat on toteutettu (1.12.2026, ks. README). Ulvonta jät
   **HUOM: tätä ei missään nimessä saa toteuttaa eikä käyttää ideana muuallakaan.** Kirjattu vain, jottei sitä
   ehdoteta uudestaan.
 
+## Efektityypit, joita ei tehdä (3.12.2026)
+
+Käyttäjä päätti: vokooderi, autowah ja taajuussiirto tehtiin (`Muuntajat.h`). Seuraavia **ei tehdä omina
+efekteinään**, koska ilmaiset pluginit riittävät; ne lisätään vain, jos jollekin syntikalle tulee selvä tarve:
+portti/ekspanderi ja gated reverb, säädettävä limitteri/clipperi, dynaaminen EQ ja de-esseri, Leslie,
+konvoluutiokaiku, tape stop, autopan ja stereotyökalut (M/S, Haas), harmonisoija ja oktaaveri.
+
 ## Efekteiksi Renoiseen (2.12.2026)
 
 Käyttäjä siirtyy pääosin Renoiseen. Renoisen instrumenteissa on omat efektiketjut ja modulaatio, joten kirjaston

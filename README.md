@@ -725,6 +725,17 @@ Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen
 | `kfx::Pakkovire` | Resonaattoripankki (6 ääntä × 12 yläsäveltä) seuraa MIDI-säveliä: rummut, puhe tai kohina laulavat sävelmän. Mono-legato liu'ulla, drooni, automaattinen taso | `set(q, yläsävelet, kirkkaus, liuku s, release s, mix, mono)`, `noteOn/noteOff`, `setDrone` |
 | `kfx::Muotoilija` | Piirrettävä waveshaper: kaksi 9 pisteen käyrää (Catmull–Rom), morph, drive, bias, ylitys Leikkaa/Taita/Kierrä, symmetria, 2× ylinäytteistys | `setPoint(käyrä, i, y)`, `set(morph, drive dB, bias, ylitys, symmetrinen)`, `setTone` |
 
+## Muuntajat: vokooderi, autowah ja taajuussiirto (`Muuntajat.h`, nimiavaruus `kfx`, 3.12.2026)
+
+| Luokka | Mitä | Säätimet |
+|---|---|---|
+| `kfx::Vokooderi` | Kanavavokooderi (Roland VP-330 / SVC-350 -henkinen): 8–24 kaistaa 100 Hz–8 kHz, 4. kertaluvun kaistanpäästöt sekä modulaattorille että stereokantoaallolle. Formanttisiirto siirtää kantoaallon kaistoja (+ = pieni ääni, − = iso). Sibilanssi päästää modulaattorin yli 5 kHz:n suhinan suoraan läpi, ja soinnittomien äänteiden tunnistus (s, t, k) lisää kantoaaltoon kohinaa, jolloin konsonantit erottuvat. Hidas tasonsäätö: modulaattorin voimakkuus ei juuri vaikuta lähtötasoon. Jäädytys pysäyttää kaistojen tasot (soiva "vokaali"), levitys jakaa kaistat vuorotellen vasemmalle ja oikealle | `set(kaistat, leveys, attack ms, release ms, formantti st, sibilanssi, soinniton, jäädytys, levitys, mix)`, `process(mod, carL, carR, outL, outR)`, `bandLevel(i)` |
+| `kfx::Autowah` | Verhonseurantasuodin (Mu-Tron III -henkinen): soittovoimakkuus siirtää cutoffia ylös tai alas (`range` oktaaveina, negatiivinen = alas). Malli 0 = pehmeästi saturoiva tilamuuttujasuodin (LP/BP/HP), mallit 1–10 = `Classics.h`:n suotimet (Moog, SEM, MS-20, IR3109, Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane, Serge) audio-FM-tulon kautta. Kuiva viivästetään suotimen latenssin verran | `set(malli, tila, lepotaajuus Hz, alue okt, herkkyys, attack ms, release ms, reso, drive, mix)`, `latency()` |
+| `kfx::Taajuussiirto` | Bode-henkinen taajuudensiirto (Hilbert-muunnos, väärä sivunauha −49 dB). Tilat: ylös, alas, rengas (molemmat sivunauhat = rengasmodulaatio) ja stereo (vasen ylös, oikea alas, kuten Boden kaksi lähtöä). Levitys siirtää oikeaa kanavaa vastakkaiseen suuntaan. Takaisinkytkentä viiveen kautta: jokainen kaiku siirtyy lisää (spiraalit, barberpole). LFO siirtoon | `set(siirto Hz, tila, levitys, takaisinkytkentä, viive ms, LFO Hz, LFO-syvyys Hz, mix)` |
+
+Testi `tests/muuntajat_test.cpp`: vokooderi seuraa modulaattorin spektriä ja hiljenee sen mukana, formantti ja
+levitys toimivat; autowah avaa tai sulkee kaikilla malleilla; siirtäjän sivunauhat ja takaisinkytkennän vakaus.
+
 ## Chip-palikat (`Chip.h`, nimiavaruus `kchip`)
 
 | Luokka | Mitä |
