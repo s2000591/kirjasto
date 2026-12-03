@@ -673,7 +673,7 @@ private:
         }
         else
         {
-            const float q = 0.7071f + 24.0f * tr * tr;                 // tyypillinen "Q"-nuppi
+            const float q = 0.7071f + 12.0f * tr * tr;                 // tyypillinen "Q"-nuppi (Q 0,7–12,7)
             const float w = 2.0f * 3.14159265f * f / fs, cs = std::cos (w), al = std::sin (w) / (2.0f * q), a0 = 1.0f + al;
             c.b0 = (1.0f - cs) * 0.5f / a0; c.b1 = (1.0f - cs) / a0; c.b2 = c.b0; c.a1 = -2.0f * cs / a0; c.a2 = (1.0f - al) / a0;
         }
