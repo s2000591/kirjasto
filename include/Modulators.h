@@ -4,6 +4,7 @@
 //   Flanger       Perus, through-zero, jet ja barberpole (loputtomasti nouseva/laskeva, Riserin pari)
 //   Trancegate    tahdistettu portti: 16 askeleen kuvio, pehmeät reunat, swing, stereo-ping-pong
 //   Ketjuverho    neljä ketjutettua decay-verhoa (Doepfer A-143-1 / Verbos -henkinen): kynnys, skew, tilt, silmukka
+//   Kaikuverho    Oneshot-henkinen modulaatiotapahtuma: ping (8 muotoa) + 0–36 vaimenevaa kaikua, pulssilähtö
 //   Heiluri       kaksoisheiluri (kaoottinen, vaimennus ja potku)
 //   Lorenz        Lorenzin attraktori
 //   Rungler       Rob Hordijkin Rungler: kaksi oskillaattoria ja 8-bittinen itseään syöttävä siirtorekisteri
@@ -283,6 +284,113 @@ private:
     std::array<double, 4> env {}, k {};
     std::array<bool, 4> fired {};
     bool loop = false;
+};
+
+// =====================================================================================================
+// Kaikuverho (Mehr Music Machines Oneshot / Oneshot+ -henkinen modulaatiotapahtuma): yksi liipaisu
+// soittaa "pingin" (8 muotoa, 50 ms … 2,6 s) ja sen perään 0–36 vaimenevaa kaikua (viive ≤ 2,2 s).
+// Verhon ja LFO:n välimaasto: pomppiva pallo, kaikuvat iskut, perkussiiviset hännät. Lisäksi (ei alkuperäisessä)
+// kiihdytys (kaikuvälit lyhenevät tai pitenevät: pomppiva pallo), kaikujen tummuminen (ping lyhenee kaiku
+// kaikulta) ja ajoituksen hajonta. Lähdöt: pää, käänteinen, pulssi (vertailija päälähdöstä) ja käänteinen pulssi.
+// Kaikki säädöt voi muuttaa milloin tahansa (Oneshot+:n tapaan jännitesäätö kaikkeen).
+class Kaikuverho
+{
+public:
+    enum Shape { sini = 0, kolmio, isku, nousu, kantti, laskeva, aalto, porras, kShapes };
+    static const char* shapeName (int s)
+    {
+        static const char* n[] = { "Sini", "Kolmio", "Isku", "Nousu", "Kantti", "Laskeva", "Aalto", "Porras" };
+        return s >= 0 && s < kShapes ? n[s] : "?";
+    }
+    struct Out { double main = 0, inv = 0; bool pulse = false, pulseInv = true; };
+
+    void prepare (double sampleRate) { fs = sampleRate; reset(); }
+    void reset() { for (auto& v : voice) v.on = false; next = -1; pulseOn = false; }
+    // pingSec 0.05..2.6, shape (Shape), delaySec 0.005..2.2, repeats 0..36, fade 0..1 (kaiun taso edelliseen
+    // nähden, 1 = ei vaimene), accel -1..1 (+ = välit lyhenevät kuin pomppivalla pallolla), darken 0..1
+    // (jokainen kaiku lyhyempi), jitter 0..1 (ajoituksen hajonta), threshold 0..1 (pulssilähdön vertailija)
+    void set (double pingSec, int shape, double delaySec, int repeats, double fade, double accel = 0,
+              double darken = 0, double jitter = 0, double threshold = 0.5)
+    {
+        ping = std::clamp (pingSec, 0.05, 2.6); shp = std::clamp (shape, 0, (int) kShapes - 1);
+        dly = std::clamp (delaySec, 0.005, 2.2); reps = std::clamp (repeats, 0, 36);
+        fd = std::clamp (fade, 0.0, 1.0); acc = std::clamp (accel, -1.0, 1.0);
+        drk = std::clamp (darken, 0.0, 1.0); jit = std::clamp (jitter, 0.0, 1.0); thr = std::clamp (threshold, 0.01, 0.99);
+    }
+    void trigger (double velocity = 1.0)
+    {
+        for (auto& v : voice) v.on = false;
+        level = std::clamp (velocity, 0.0, 1.0); n = 0; interval = dly; curPing = ping;
+        start (level, curPing); stepSeed = seed;
+        next = reps > 0 ? (long long) (jittered (interval) * fs) : -1;
+    }
+    Out tick()
+    {
+        if (next >= 0 && --next <= 0)
+        {
+            ++n; level *= fd; curPing *= (1.0 - 0.12 * drk);
+            if (level > 1e-4) start (level, std::max (0.01, curPing));
+            interval *= std::pow (2.0, -0.6 * acc);                    // kiihdytys: ±0,6 oktaavia per kaiku
+            next = n < reps && level > 1e-4 ? std::max (1LL, (long long) (jittered (std::clamp (interval, 0.003, 2.2)) * fs)) : -1;
+        }
+        double y = 0;
+        for (auto& v : voice)
+        {
+            if (! v.on) continue;
+            const double ph = v.t; v.t += v.inc;
+            if (v.t >= 1.0) v.on = false;
+            y += v.amp * wave (ph, v.seed);
+        }
+        y = std::clamp (y, -1.0, 1.0);
+        if (! pulseOn && y > thr) pulseOn = true;
+        else if (pulseOn && y < thr * 0.8) pulseOn = false;          // pieni hystereesi
+        Out o; o.main = y; o.inv = -y; o.pulse = pulseOn; o.pulseInv = ! pulseOn; return o;
+    }
+    bool active() const { if (next >= 0) return true; for (auto& v : voice) if (v.on) return true; return false; }
+    int echoesFired() const { return n; }
+
+private:
+    struct V { bool on = false; double t = 0, inc = 0, amp = 0; uint32_t seed = 1; };
+    void start (double amp, double len)
+    {
+        V* slot = &voice[0];
+        for (auto& v : voice) if (! v.on) { slot = &v; break; }
+        if (slot->on) { for (auto& v : voice) if (v.t > slot->t) slot = &v; }   // täynnä: korvaa pisimmällä oleva
+        seed = seed * 1664525u + 1013904223u;
+        *slot = { true, 0.0, 1.0 / (len * fs), amp, seed };
+    }
+    double jittered (double t)
+    {
+        stepSeed = stepSeed * 1664525u + 1013904223u;
+        const double r = (stepSeed >> 8) * (1.0 / 16777216.0) * 2.0 - 1.0;
+        return t * (1.0 + 0.35 * jit * r);
+    }
+    double wave (double ph, uint32_t s) const
+    {
+        constexpr double pi = 3.14159265358979323846;
+        switch (shp)
+        {
+            case sini:    return std::sin (pi * ph);                                   // puolisiniholvi
+            case kolmio:  return ph < 0.5 ? 2 * ph : 2 - 2 * ph;
+            case isku:    return std::min (1.0, ph * 200.0) * std::exp (-6.0 * ph);    // nopea isku, eksp. häntä
+            case nousu:   return std::exp (-6.0 * (1.0 - ph)) * std::min (1.0, (1.0 - ph) * 200.0); // takaperoinen isku
+            case kantti:  return ph < 0.5 ? 1.0 : 0.0;                                 // portti
+            case laskeva: return 1.0 - ph;                                             // saha alas
+            case aalto:   return std::sin (2 * pi * ph) * (1.0 - ph);                  // kaksinapainen, vaimeneva jakso
+            default:                                                                   // porras: 4 satunnaista askelta
+            {
+                uint32_t x = s ^ (uint32_t) (ph * 4.0) * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13;
+                return 0.25 + 0.75 * ((x >> 8) * (1.0 / 16777216.0));
+            }
+        }
+    }
+    double fs = 48000, ping = 0.3, dly = 0.25, fd = 0.7, acc = 0, drk = 0, jit = 0, thr = 0.5;
+    int shp = 0, reps = 4, n = 0;
+    double level = 1, interval = 0.25, curPing = 0.3;
+    long long next = -1;
+    bool pulseOn = false;
+    uint32_t seed = 0x1234567u, stepSeed = 1;
+    std::array<V, 8> voice {};
 };
 
 // =====================================================================================================

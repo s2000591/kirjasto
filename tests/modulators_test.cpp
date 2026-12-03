@@ -84,6 +84,40 @@ int main()
         for (int i = 0; i < (int) FS; ++i) { kl.tick(); const double v = kl.stage (0); if (v > 0.9 && prev < 0.5) ++rises; prev = v; }
         check (rises >= 3, "Ketjuverho: silmukka herättää vaiheen 1 uudelleen (" + std::to_string (rises) + " kertaa)");
     }
+    // ---------------------------------------------------------------- Kaikuverho
+    {
+        // 5 kaikua 0.2 s välein, isku-muoto: pulsseja 6, huiput vaimenevat fade-kertoimella
+        kfx::Kaikuverho k; k.prepare (FS); k.set (0.08, kfx::Kaikuverho::isku, 0.2, 5, 0.7, 0, 0, 0, 0.1); k.trigger();
+        int pulses = 0; bool prevP = false, fin = true; std::vector<double> peaks; double pk = 0; int last = -100000;
+        for (int i = 0; i < (int) FS * 2; ++i)
+        {
+            const auto o = k.tick(); fin = fin && std::isfinite (o.main) && std::abs (o.main) <= 1.0 && o.inv == -o.main;
+            if (o.pulse && ! prevP) { ++pulses; if (pk > 0) peaks.push_back (pk); pk = 0; last = i; }
+            prevP = o.pulse; if (i - last < (int) (0.1 * FS)) pk = std::max (pk, o.main);
+        }
+        peaks.push_back (pk);
+        bool decays = peaks.size() == 6;
+        for (size_t i = 1; i < peaks.size(); ++i) decays = decays && std::abs (peaks[i] / peaks[i - 1] - 0.7) < 0.05;
+        check (fin, "Kaikuverho: äärellinen, käänteinen = -pää");
+        check (pulses == 6, "Kaikuverho: ping + 5 kaikua = 6 pulssia (" + std::to_string (pulses) + ")");
+        check (decays, "Kaikuverho: kaiut vaimenevat fade-kertoimella");
+        check (! k.active(), "Kaikuverho: loppuu");
+        // pomppiva pallo: välit lyhenevät
+        kfx::Kaikuverho b; b.prepare (FS); b.set (0.03, kfx::Kaikuverho::isku, 0.4, 8, 0.85, 0.4, 0.3, 0, 0.2); b.trigger();
+        std::vector<int> on; prevP = false;
+        for (int i = 0; i < (int) FS * 3; ++i) { const auto o = b.tick(); if (o.pulse && ! prevP) on.push_back (i); prevP = o.pulse; }
+        bool shrink = on.size() >= 6;
+        for (size_t i = 2; i < on.size(); ++i) shrink = shrink && (on[i] - on[i - 1]) < (on[i - 1] - on[i - 2]);
+        check (shrink, "Kaikuverho: kiihdytys lyhentää välejä (" + std::to_string (on.size()) + " pomppua)");
+        // kaikki muodot, päällekkäiset kaiut (viive < ping) ja hajonta pysyvät rajoissa
+        bool ok = true;
+        for (int sh = 0; sh < kfx::Kaikuverho::kShapes; ++sh)
+        {
+            kfx::Kaikuverho w; w.prepare (FS); w.set (1.0, sh, 0.05, 36, 0.95, -0.2, 0.5, 1.0, 0.5); w.trigger();
+            for (int i = 0; i < (int) FS * 4; ++i) { const auto o = w.tick(); ok = ok && std::isfinite (o.main) && std::abs (o.main) <= 1.0; }
+        }
+        check (ok, "Kaikuverho: kaikki muodot, 36 päällekkäistä kaikua ja hajonta pysyvät rajoissa");
+    }
     // ---------------------------------------------------------------- kaaos
     {
         kfx::Heiluri h; h.prepare (FS); h.set (2.0, 0.05, 0.5, 1.0, 1.0);
