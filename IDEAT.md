@@ -82,3 +82,16 @@ Virveli (Pumissa ei ole vielä virveligeneraattoria):
 - **Idea:** "kick-basso-kohdistin": analysoi kickin hännän vaiheen nuotin alussa ja ehdottaa basson kulmaa.
 - Videon pointti: kick viritetään kappaleen sävellajiin 45–50 Hz:n tienoille, jotta häntä ja basso eivät riitele.
   Vaihtoehto on lyhentää kickin häntä ja antaa basson hoitaa alapää (pää ja häntä erillään).
+
+## Mikrotonaalisuus (käyttäjä 3.12.2026: "haluaisin kovasti kokeilla sitä")
+
+- **MTS-ESP-asiakas kirjastoon:** yhteinen palanen (ODDSound MTS-ESP, avoin C/C++-kirjasto, github.com/ODDSound/MTS-ESP),
+  jolla jokainen syntikka kysyy nuotin taajuuden virityksen isännältä 12-TET-kaavan sijaan. Kun isäntä (esim. MTS-ESP Mini
+  tai Surge XT) on ladattuna, kaikki omat syntikat seuraavat samaa viritystä missä tahansa DAW:ssa, myös Renoisessa
+  (Renoisen oma sampleri ei MTS-ESP:tä tue). Ilman isäntää: normaali viritys.
+- **Scala-tuki (.scl ja .kbm) ilman isäntää:** asteikko ladataan suoraan pluginiin. Sama kirjastoluokka kuin yllä
+  (taulukko nuotti -> taajuus), MTS-ESP vain täyttää taulukon.
+- Ensimmäiset kohteet: Happo ja Juniper (sävelelliset). Pumissa sävelellisiä ovat tomit, kick (KEY TRACK -idea) ja
+  kello-ideat, joten se myöhemmin.
+- Huom. glide ja pitch bend: liu'un pitää kulkea taajuuksien välillä, ei nuottinumeroiden (muuten epätasavireisessä
+  asteikossa liuku vääristyy).
