@@ -678,7 +678,8 @@ Testit: `tests/phase_test.cpp`.
 
 Neljä studiosaturaatiota samoilla nupeilla (DRIVE, TONE, MIX, OUTPUT, CHARACTER; nauhalla myös SPEED). Pienen
 signaalin vahvistus pysyy noin 0 dB:ssä, DRIVE lisää vain säröä. 2x ylinäytteistys, viive `latency()` näytettä
-(kuiva signaali viivästetään samoin). Neutraali ohitetaan.
+(kuiva signaali viivästetään samoin). Neutraali ohitetaan; `setFixedLatency (true)` viivästää ohitetunkin signaalin
+samalla, jolloin pluginin ilmoittama viive ei muutu, kun saturaatio kytketään päälle.
 
 | Malli | Mitä se tekee | CHARACTER |
 |---|---|---|

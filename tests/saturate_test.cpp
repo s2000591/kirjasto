@@ -41,6 +41,16 @@ int main()
         double d = 0; for (int i = 0; i < 1000; ++i) { const double x = std::sin (i * 0.1); double l = x, r = x; s.process (l, r); d = std::max (d, std::abs (l - x)); }
         check (! s.active() && d == 0.0, "neutraali = ohitus", d);
     }
+    {   // vakioviive: ohitettuna viive = latency(), aktiivisena sama (pienellä signaalilla konsoli lähes lineaarinen)
+        auto impulse = [] (bool activeSat)
+        {
+            Saturaatio s; s.prepare (fs); s.setFixedLatency (true); P p; if (activeSat) { p.model = smKonsoli; p.drive = 0.01; } s.set (p);
+            int at = -1; double best = 0;
+            for (int i = 0; i < 64; ++i) { double l = i == 0 ? 0.01 : 0.0, r = l; s.process (l, r); if (std::abs (l) > best) { best = std::abs (l); at = i; } }
+            return at;
+        };
+        check (impulse (false) == Saturaatio::latency() && std::abs (impulse (true) - Saturaatio::latency()) <= 1, "vakioviive: ohitettuna ja päällä sama (näytettä)", impulse (false));
+    }
     for (int m = 0; m < smCount; ++m)
     {
         char t[160];

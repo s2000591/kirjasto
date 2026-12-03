@@ -116,10 +116,25 @@ public:
         if (p.model == smNauha) calibrate();
     }
     bool active() const { return on; }
+    // Vakioviive: myös ohitettuna signaali viivästetään latency() näytteellä, jolloin isännälle ilmoitettu viive pysyy
+    // samana, kun saturaatio kytketään päälle tai pois (pluginit). Oletus pois: ohitus ilman viivettä.
+    void setFixedLatency (bool b) { fixedLat = b; }
 
     void process (double& l, double& r)
     {
-        if (! on) return;
+        if (! on)
+        {
+            if (! fixedLat) return;
+            double* v[2] = { &l, &r };
+            for (int i = 0; i < 2; ++i)
+            {
+                auto& c = ch[i];
+                c.dry[(size_t) c.dp] = *v[i];
+                c.dp = (c.dp + 1) % (kLat + 1);
+                *v[i] = c.dry[(size_t) c.dp];
+            }
+            return;
+        }
         double v[2] = { l, r };
         for (int i = 0; i < 2; ++i) v[i] = one (ch[i], v[i]);
         l = v[0]; r = v[1];
@@ -214,7 +229,7 @@ private:
 
     double fs = 48000;
     Params p;
-    bool on = false;
+    bool on = false, fixedLat = false;
     double g = 1, outG = 1, tLo = 1, tHi = 1, aTilt = 0.1, aDc = 0.999, aEnvUp = 0.01, aEnvDn = 0.001, aLo = 0.01;
     double hScale = 7700.0, jaNorm = 1.0, calKey = -1.0;
     Chan ch[2];
