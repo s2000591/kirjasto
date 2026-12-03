@@ -8,13 +8,24 @@
 // sample). Kummallakin osalla on oma taso ja iskulla oma sävel ja ajoitus: kickin klikin voi virittää tai siirtää
 // rungosta riippumatta, ja kummankin osan voi kuunnella erikseen.
 //
-// Ketju: lukupäät (sävel + sävelverho, Hermite-interpolointi) -> alku- ja loppuhäivytys -> amp-verho (AHD)
-//        -> suodin (LP / HP / BP, verho, velocity) -> särö (soft / hard / fold) -> lo-fi (näytetaajuus, bitit)
+// Jako tehdään ajan mukaan (TIME, kaksi lukupäätä) tai taajuuden mukaan (FREQ, Linkwitz-Riley LR4: ylä-kaista = isku,
+// ala-kaista = runko, summa on tasainen). Kummallakin osalla on oma ketju (EQ -> kompressori -> clipperi), joka on
+// käytössä vain jaon ollessa päällä. Neutraaleilla ketjuasetuksilla ketju ohitetaan kokonaan.
+//
+// Interpolointi (laatukytkin):
+//   NORMAL  Hermite (4 näytettä), hyvä keskitie
+//   HQ      ikkunoitu sinc (Kaiser, 32 näytettä), rajataajuus seuraa sävelsiirtoa: ylös viritettäessä ylimmät
+//           taajuudet suodatetaan ennen kuin ne laskostuvat (rajoitus: suodatus ulottuu 3 oktaaviin ylös)
+//   VINTAGE näytteen toisto ilman interpolointia (SP-1200 / Amiga), laskostuminen tarkoituksella mukana
+//
+// Ketju: lukupäät (sävel + sävelverho, interpolointi) -> alku- ja loppuhäivytys -> [jako: osien ketjut] -> amp-verho
+//        (AHD) -> suodin (LP / HP / BP, verho, velocity) -> särö (soft / hard / fold) -> lo-fi (näytetaajuus, bitit)
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "Fx.h"
 
 namespace ksamp
 {
@@ -299,6 +310,127 @@ inline void analyze (SampleData& s)
 enum FilterType { fOff = 0, fLp, fHp, fBp, fCount };
 enum DriveType { dOff = 0, dSoft, dHard, dFold, dCount };
 enum Listen { lBoth = 0, lHit, lBody };
+enum Interp { inNormal = 0, inHq, inVintage, inCount };
+enum SplitMode { smTime = 0, smFreq };
+
+// osan (isku tai runko) ketju: EQ (low shelf, peak, high shelf) -> kompressori -> clipperi
+struct ChainParams
+{
+    double lowHz = 100.0, lowDb = 0.0;
+    double midHz = 1000.0, midDb = 0.0, midQ = 1.0;
+    double highHz = 6000.0, highDb = 0.0;
+    double thrDb = 0.0, ratio = 1.0, attackMs = 2.0, releaseMs = 100.0, makeupDb = 0.0;
+    double clipDb = 0.0;                 // clipperin ajo (0 = pois); katto 0 dBFS
+};
+
+class PartChain
+{
+public:
+    void setup (const ChainParams& c, double fs)
+    {
+        eqOn = std::abs (c.lowDb) > 0.01 || std::abs (c.midDb) > 0.01 || std::abs (c.highDb) > 0.01;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            lo[ch].shelf (false, std::clamp (c.lowHz, 10.0, 0.45 * fs), c.lowDb, fs);
+            mid[ch].peak (std::clamp (c.midHz, 20.0, 0.45 * fs), std::clamp (c.midQ, 0.1, 20.0), c.midDb, fs);
+            hi[ch].shelf (true, std::clamp (c.highHz, 20.0, 0.45 * fs), c.highDb, fs);
+            lo[ch].reset(); mid[ch].reset(); hi[ch].reset();
+        }
+        ratio = std::max (1.0, c.ratio); thr = c.thrDb;
+        compOn = ratio > 1.001 && thr < -0.01;
+        aK = 1.0 - std::exp (-1.0 / (std::max (0.01, c.attackMs) * 0.001 * fs));
+        rK = 1.0 - std::exp (-1.0 / (std::max (1.0, c.releaseMs) * 0.001 * fs));
+        envDb = -120.0;
+        makeup = std::pow (10.0, c.makeupDb / 20.0);
+        clipOn = c.clipDb > 0.01; clipG = std::pow (10.0, c.clipDb / 20.0);
+        active = eqOn || compOn || clipOn || std::abs (c.makeupDb) > 0.01;
+    }
+    bool active = false;
+    double grDb = 0.0;                   // viimeisin vaimennus (mittari)
+
+    void process (double& l, double& r)
+    {
+        if (eqOn) { l = hi[0].tick (mid[0].tick (lo[0].tick (l))); r = hi[1].tick (mid[1].tick (lo[1].tick (r))); }
+        if (compOn)
+        {
+            // stereolinkattu huippuilmaisin dB-alueella, pehmeä polvi 6 dB
+            const double lvl = 20.0 * std::log10 (std::max (std::abs (l), std::abs (r)) + 1e-9);
+            envDb += (lvl > envDb ? aK : rK) * (lvl - envDb);
+            const double over = envDb - thr, knee = 6.0, slope = 1.0 - 1.0 / ratio;
+            double red = 0.0;
+            if (over > 0.5 * knee) red = over * slope;
+            else if (over > -0.5 * knee) { const double x = over + 0.5 * knee; red = slope * x * x / (2.0 * knee); }
+            grDb = red;
+            const double g = std::pow (10.0, -red / 20.0);
+            l *= g; r *= g;
+        }
+        l *= makeup; r *= makeup;
+        if (clipOn) { l = clip (l * clipG); r = clip (r * clipG); }
+    }
+
+private:
+    // lähes kova leikkuri, katto 1.0 (pehmeä vain aivan katon tuntumassa)
+    static double clip (double x) { const double a = std::abs (x); return x / std::pow (1.0 + std::pow (a, 8.0), 0.125); }
+    kfx::Biquad lo[2], mid[2], hi[2];
+    bool eqOn = false, compOn = false, clipOn = false;
+    double ratio = 1, thr = 0, aK = 1, rK = 1, envDb = -120, makeup = 1, clipG = 1;
+};
+
+// Linkwitz-Riley LR4 -jakosuodin (kaksi Butterworth-2:ta sarjassa kummallekin kaistalle). LP + HP = kaikkipäästö.
+class Crossover
+{
+public:
+    void setup (double hz, double fs)
+    {
+        hz = std::clamp (hz, 20.0, 0.45 * fs);
+        const double w = 2.0 * kPi * hz / fs, c = std::cos (w), al = std::sin (w) / (2.0 * std::sqrt (0.5)), a0 = 1.0 + al;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 2; ++i)
+            {
+                auto& L = lp[ch][i]; auto& H = hp[ch][i];
+                L.b0 = (1.0 - c) / 2.0 / a0; L.b1 = (1.0 - c) / a0; L.b2 = L.b0; L.a1 = -2.0 * c / a0; L.a2 = (1.0 - al) / a0;
+                H.b0 = (1.0 + c) / 2.0 / a0; H.b1 = -(1.0 + c) / a0; H.b2 = H.b0; H.a1 = L.a1; H.a2 = L.a2;
+                L.reset(); H.reset();
+            }
+    }
+    void process (int ch, double x, double& low, double& high)
+    {
+        low = lp[ch][1].tick (lp[ch][0].tick (x));
+        high = hp[ch][1].tick (hp[ch][0].tick (x));
+    }
+
+private:
+    kfx::Biquad lp[2][2], hp[2][2];
+};
+
+// Ikkunoitu sinc -taulukko HQ-interpolointiin: f(u) = sinc(u) * Kaiser(u / H), u = 0..H (H = puolileveys näytteinä).
+// Lasketaan kerran (prepare kutsuu, ettei äänisäie varaa muistia).
+struct SincTable
+{
+    static constexpr int H = 16, R = 512;    // puolileveys, tarkkuus (pisteitä näytettä kohden)
+    static constexpr double beta = 8.0;
+    float v[H * R + 2];
+    SincTable()
+    {
+        auto i0 = [] (double x) { double s = 1, t = 1; for (int k = 1; k < 30; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); s += t; } return s; };
+        const double n = i0 (beta);
+        for (int i = 0; i <= H * R + 1; ++i)
+        {
+            const double u = (double) i / R;
+            const double sn = u < 1e-12 ? 1.0 : std::sin (kPi * u) / (kPi * u);
+            const double w = u >= H ? 0.0 : i0 (beta * std::sqrt (1.0 - (u / H) * (u / H))) / n;
+            v[i] = (float) (sn * w);
+        }
+    }
+    double at (double u) const   // u >= 0
+    {
+        const double x = u * R; const int i = (int) x;
+        if (i >= H * R) return 0.0;
+        const double f = x - i;
+        return v[i] + (v[i + 1] - v[i]) * f;
+    }
+    static const SincTable& get() { static const SincTable t; return t; }
+};
 
 struct Params
 {
@@ -315,6 +447,10 @@ struct Params
     double splitMs = 10.0, xfadeMs = 2.0;
     double hitDb = 0.0, bodyDb = 0.0, hitTune = 0.0, hitOffsetMs = 0.0;
     int listen = lBoth;
+    int splitMode = smTime;
+    double xoverHz = 2000.0;             // FREQ-jaon raja (alle = runko, yli = isku)
+    ChainParams hitChain, bodyChain;     // osien ketjut (vain jaon ollessa päällä)
+    int interp = inNormal;
     // suodin
     int filter = fOff;
     double cutoff = 8000.0, reso = 0.0, fenvOct = 0.0, fenvMs = 80.0, velCutoff = 0.0;
@@ -327,7 +463,7 @@ struct Params
 class Voice
 {
 public:
-    void prepare (double sampleRate) { fs = sampleRate; on = false; }
+    void prepare (double sampleRate) { fs = sampleRate; on = false; (void) SincTable::get(); }
     bool active() const { return on; }
     void release() { if (on && fadeStep == 0) fadeStep = 1.0 / (0.005 * fs); }
 
@@ -348,7 +484,15 @@ public:
         bodyG = std::pow (10.0, p.bodyDb / 20.0) * (p.listen == lHit ? 0.0 : 1.0);
         // ajoitus: positiivinen siirto viivästää iskua, negatiivinen runkoa
         const double off = p.hitOffsetMs * 0.001 * fs;
-        hitWait = p.split && off > 0 ? off : 0.0; bodyWait = p.split && off < 0 ? -off : 0.0;
+        const bool timeSplit = p.split && p.splitMode != smFreq;
+        hitWait = timeSplit && off > 0 ? off : 0.0; bodyWait = timeSplit && off < 0 ? -off : 0.0;
+        interp = std::clamp (p.interp, 0, (int) inCount - 1);
+        if (p.split)
+        {
+            hitCh.setup (p.hitChain, fs); bodyCh.setup (p.bodyChain, fs);
+            if (p.splitMode == smFreq) xo.setup (p.xoverHz, fs);
+        }
+        else hitCh.active = bodyCh.active = false;
         ph = pb = 0.0;
         pe = 1.0; peR = std::exp (-6.9078 / (std::max (1.0, p.pitchEnvMs) * 0.001 * fs));
         const double v = std::clamp (p.vel, 0.0, 1.0);
@@ -380,28 +524,45 @@ public:
         bool alive = false;
         if (! p.split)
         {
-            if (pb < regLen) { alive = true; read (pb, 1.0, l, r); pb += rate; }
+            if (pb < regLen) { alive = true; read (pb, 1.0, rate, l, r); pb += rate; }
+            l *= gain; r *= gain;
         }
         else
         {
-            // runko: alkaa jakokohdan ristihäivytyksestä
-            if (bodyWait > 0) { bodyWait -= 1.0; alive = true; }
-            else if (pb < regLen)
+            double hl = 0, hr = 0, bl = 0, br = 0;
+            if (p.splitMode == smFreq)
             {
-                alive = true;
-                const double w = smooth ((pb - (splitAt - 0.5 * xf)) / xf);
-                if (w > 0.0) read (pb, w * bodyG, l, r);
-                pb += rate;
+                // yksi lukupää, kaistat LR4-jakosuotimella: ylä = isku, ala = runko
+                double x0 = 0, x1 = 0;
+                if (pb < regLen) { alive = true; read (pb, 1.0, rate, x0, x1); pb += rate; }
+                xo.process (0, x0, bl, hl); xo.process (1, x1, br, hr);
+                hl *= hitG; hr *= hitG; bl *= bodyG; br *= bodyG;
             }
-            // isku: loppuu ristihäivytyksen jälkeen
-            if (hitWait > 0) { hitWait -= 1.0; alive = true; }
-            else if (ph < std::min ((double) regLen, splitAt + 0.5 * xf))
+            else
             {
-                alive = true;
-                const double w = 1.0 - smooth ((ph - (splitAt - 0.5 * xf)) / xf);
-                if (w > 0.0) read (ph, w * hitG, l, r);
-                ph += rate * hitMul;
+                // runko: alkaa jakokohdan ristihäivytyksestä
+                if (bodyWait > 0) { bodyWait -= 1.0; alive = true; }
+                else if (pb < regLen)
+                {
+                    alive = true;
+                    const double w = smooth ((pb - (splitAt - 0.5 * xf)) / xf);
+                    if (w > 0.0) read (pb, w * bodyG, rate, bl, br);
+                    pb += rate;
+                }
+                // isku: loppuu ristihäivytyksen jälkeen
+                if (hitWait > 0) { hitWait -= 1.0; alive = true; }
+                else if (ph < std::min ((double) regLen, splitAt + 0.5 * xf))
+                {
+                    alive = true;
+                    const double w = 1.0 - smooth ((ph - (splitAt - 0.5 * xf)) / xf);
+                    if (w > 0.0) read (ph, w * hitG, rate * hitMul, hl, hr);
+                    ph += rate * hitMul;
+                }
             }
+            hl *= gain; hr *= gain; bl *= gain; br *= gain;
+            if (hitCh.active) hitCh.process (hl, hr);
+            if (bodyCh.active) bodyCh.process (bl, br);
+            l = hl + bl; r = hr + br;
         }
         // amp-verho (AHD)
         double env = 1.0;
@@ -413,7 +574,7 @@ public:
             if (x >= 1.0) { on = false; outL = outR = 0; return; }
             env = std::pow (1.0 - x, 1.0 / curveK) * std::exp (-3.0 * x);
         }
-        l *= env * gain; r *= env * gain;
+        l *= env; r *= env;
         // suodin
         if (p.filter != fOff)
         {
@@ -455,16 +616,45 @@ public:
 
 private:
     static double smooth (double u) { u = std::clamp (u, 0.0, 1.0); return u * u * (3.0 - 2.0 * u); }
-    // lukupää: paikka alueen alusta (lähdenäytteinä), Hermite, häivytykset
-    void read (double pos, double w, double& l, double& r) const
+    // lukupää: paikka alueen alusta (lähdenäytteinä), interpolointi, häivytykset. rate = lähdenäytteitä / ulostulonäyte.
+    void read (double pos, double w, double rate, double& l, double& r) const
     {
         double g = w;
         if (fadeIn > 0.0 && pos < fadeIn) g *= pos / fadeIn;
         if (fadeOut > 0.0 && pos > regLen - fadeOut) g *= std::max (0.0, (regLen - pos) / fadeOut);
         if (g <= 0.0) return;
         const int i = (int) pos; const double f = pos - i;
-        const double vL = herm (0, i, f), vR = s->channels > 1 ? herm (1, i, f) : vL;
+        double vL, vR;
+        const bool st = s->channels > 1;
+        switch (interp)
+        {
+            case inVintage: vL = at (0, i); vR = st ? at (1, i) : vL; break;
+            case inHq: sinc (i, f, rate, vL, vR); if (! st) vR = vL; break;
+            default: vL = herm (0, i, f); vR = st ? herm (1, i, f) : vL; break;
+        }
         l += vL * g; r += vR * g;
+    }
+    // HQ: ikkunoitu sinc, rajataajuus fc = min(1, 1/rate) (suhteessa lähteen Nyquistiin). Alueen ulkopuoli = hiljaisuus.
+    void sinc (int i, double f, double rate, double& vL, double& vR) const
+    {
+        const auto& T = SincTable::get();
+        const double fc = std::max (1.0 / 8.0, std::min (1.0, 1.0 / std::max (1e-6, rate)));
+        const int half = (int) std::ceil (SincTable::H / fc);
+        const bool st = s->channels > 1;
+        double sl = 0, sr = 0, sw = 0;
+        for (int k = -half + 1; k <= half; ++k)
+        {
+            const double d = std::abs ((double) k - f);
+            const double w = T.at (d * fc);
+            if (w == 0.0) continue;
+            sw += w;
+            const int j = i + k;
+            if (j < 0 || j >= regLen) continue;
+            sl += w * at (0, j);
+            if (st) sr += w * at (1, j);
+        }
+        const double n = sw != 0.0 ? 1.0 / sw : 0.0;   // DC-vahvistus täsmälleen 1
+        vL = sl * n; vR = sr * n;
     }
     double at (int c, int i) const
     {
@@ -501,6 +691,9 @@ private:
     double fs = 48000;
     const SampleData* s = nullptr;
     Params p;
+    int interp = inNormal;
+    PartChain hitCh, bodyCh;
+    Crossover xo;
     bool on = false;
     int r0 = 0, r1 = 0, regLen = 0;
     double base = 1, hitMul = 1, fadeIn = 0, fadeOut = 0, splitAt = 0, xf = 1, hitG = 1, bodyG = 1, hitWait = 0, bodyWait = 0;

@@ -234,10 +234,17 @@ lisätään moodeihin, joten edellinen soi yhä), elävyys (vaihtelu joka iskull
 
 ### Sampler.h: rumpusamplerin ääni ja analyysi (`ksamp`)
 
-`ksamp::Voice` soittaa `SampleData`a: alue, häivytykset, takaperin, sävel (Hermite) ja sävelverho, AHD-verho,
+`ksamp::Voice` soittaa `SampleData`a: alue, häivytykset, takaperin, sävel ja sävelverho, AHD-verho,
 suodin (LP / HP / BP, verho, velocity), särö (soft, hard, fold) ja lo-fi. Pääominaisuus on **iskun ja rungon jako**
-ajan mukaan kahdella lukupäällä: kummallakin oma taso, iskulla oma sävel ja ajoitus, kuuntelu erikseen; samoilla
-asetuksilla tulos on täsmälleen alkuperäinen. `ksamp::analyze` laskee huipun, RMS:n, DC:n, perussävelen (YIN) ja
+ajan mukaan kahdella lukupäällä (TIME: kummallakin oma taso, iskulla oma sävel ja ajoitus, kuuntelu erikseen; samoilla
+asetuksilla tulos on täsmälleen alkuperäinen) tai taajuuden mukaan (FREQ: LR4-jakosuodin, ylä = isku, ala = runko).
+Kummallakin osalla on oma ketju `ksamp::PartChain`: EQ (low shelf, peak, high shelf) → kompressori (kynnys, suhde,
+attack, release, makeup; stereolinkki, pehmeä polvi) → clipperi (ajo, katto 0 dBFS). Neutraali ketju ohitetaan.
+
+**Interpoloinnin laatukytkin** (`Params::interp`): `inNormal` = Hermite, `inHq` = ikkunoitu sinc (Kaiser β 8,
+32 näytettä), jonka rajataajuus seuraa sävelsiirtoa, joten ylös viritetty kirkas sample ei laskostu (suodatus 3 oktaaviin
+asti; laskenta noin 6× NORMAL sävel 0:lla ja kasvaa ylös viritettäessä), `inVintage` = näytteen toisto ilman
+interpolointia (SP-1200- / Amiga-henkinen laskostuminen tarkoituksella). `ksamp::analyze` laskee huipun, RMS:n, DC:n, perussävelen (YIN) ja
 transientin lopun (jakokohdan ehdotus). Ei JUCEa, ei varauksia äänisäikeessä. Käyttö: Pumin SAMPLE-generaattori.
 Testit: `tests/sampler_test.cpp`.
 

@@ -1,5 +1,6 @@
 // ksamp: analyysi (perussävel, jakokohta), soitto (sävel, takaperin, alue, häivytys), iskun ja rungon jako
-// (rekonstruktio, kuuntelu erikseen, iskun sävel ja ajoitus), verho, suodin, release
+// (rekonstruktio, kuuntelu erikseen, iskun sävel ja ajoitus), taajuusjako, osien ketjut (EQ, kompressori, clipperi),
+// interpoloinnin laatukytkin (HQ sinc, NORMAL Hermite, VINTAGE näytteen toisto), verho, suodin, release
 //   g++ -std=c++17 -O2 -Iinclude tests/sampler_test.cpp -o sampler_test && ./sampler_test
 #include <cstdio>
 #include <vector>
@@ -123,6 +124,64 @@ int main()
         check (rms (o, 0, 150) < 1e-6 && rms (o, 480, 700) > 0.05, "iskun siirto +10 ms: alku hiljaa, isku 10 ms:n kohdalla", rms (o, 480, 700));
         p.hitOffsetMs = 0; p.hitTune = 12; p.listen = lHit; auto ht = play (s, p);
         check (ht.size() > 0 && rms (ht, 0, 200) > 0.05, "iskun sävel +12 soi", rms (ht, 0, 200));
+    }
+    { // laatukytkin
+        auto sine = [] (double hz, double amp = 0.5) {
+            SampleData d; d.rate = 48000; d.length = 24000; d.channels = 1; d.ch[0].resize (24000);
+            for (int i = 0; i < d.length; ++i) d.ch[0][(size_t) i] = (float) (amp * std::sin (2 * kPi * hz * i / d.rate));
+            return d; };
+        const auto k = makeKick();
+        Params p; p.interp = inHq; p.fadeOutMs = 0; auto y = play (k, p);
+        double d = 0; for (size_t i = 0; i < std::min (y.size(), (size_t) k.length); ++i) d = std::max (d, (double) std::abs (y[i] - k.ch[0][i]));
+        check (d < 1e-4, "HQ sävel 0: tulos = sample (suurin ero)", d);
+        // 15 kHz oktaavin ylös = 30 kHz: laskostuisi 18 kHz:iin, HQ suodattaa
+        const auto hi = sine (15000.0);
+        Params n; n.tune = 12; n.fadeOutMs = 0; const double aN = rms (play (hi, n), 500, 10000);
+        n.interp = inHq; const double aH = rms (play (hi, n), 500, 10000);
+        check (aH < 0.01 * aN, "HQ +12: laskostuminen alle -40 dB (suhde NORMALiin)", aH / std::max (1e-12, aN));
+        // päästökaista säilyy
+        const auto lo = sine (1000.0);
+        Params q; q.tune = 12; q.interp = inHq; q.fadeOutMs = 0; const double aL = rms (play (lo, q), 500, 10000);
+        check (std::abs (aL / (0.5 / std::sqrt (2.0)) - 1.0) < 0.02, "HQ +12: 1 kHz säilyy (taso)", aL / (0.5 / std::sqrt (2.0)));
+        q.tune = -7; q.fine = 13; const double aL2 = rms (play (lo, q), 500, 10000);
+        check (std::abs (aL2 / (0.5 / std::sqrt (2.0)) - 1.0) < 0.02, "HQ -7 st: taso säilyy", aL2 / (0.5 / std::sqrt (2.0)));
+        // VINTAGE: oktaavi alas = jokainen näyte kahdesti (porrasmainen)
+        Params v; v.interp = inVintage; v.tune = -12; v.fadeOutMs = 0; v.fadeInMs = 0; auto yv = play (lo, v);
+        bool steps = yv.size() > 2000; for (size_t i = 100; i < 2000; i += 2) steps &= yv[i] == yv[i + 1];
+        check (steps, "VINTAGE -12: näytteen toisto (portaat)", steps);
+        Params w; w.tune = -12; w.fadeOutMs = 0; auto yn = play (lo, w);
+        check (yn[101] != yn[102], "NORMAL -12: interpoloitu (ei portaita)", std::abs (yn[101] - yn[102]));
+    }
+    { // taajuusjako ja osien ketjut
+        Params p; const auto a = play (s, p);
+        // FREQ-jako neutraalina: taso säilyy (LR4-summa on kaikkipäästö)
+        Params f; f.split = true; f.splitMode = smFreq; f.xoverHz = 110.0; const auto b = play (s, f);
+        check (std::abs (rms (b, 2400, 24000) / rms (a, 2400, 24000) - 1.0) < 0.03, "FREQ-jako: taso säilyy", rms (b, 2400, 24000) / rms (a, 2400, 24000));
+        f.xoverHz = 1500.0; f.listen = lHit; const auto h = play (s, f);
+        check (rms (h, 2400, 24000) < 0.05 * rms (a, 2400, 24000), "FREQ-jako: isku ilman 110 Hz:n runkoa", rms (h, 2400, 24000) / rms (a, 2400, 24000));
+        f.listen = lBody; const auto bo = play (s, f);
+        check (rms (bo, 2400, 24000) > 0.9 * rms (a, 2400, 24000), "FREQ-jako: runko säilyttää 110 Hz:n", rms (bo, 2400, 24000) / rms (a, 2400, 24000));
+        // TIME-jako + rungon EQ: low shelf -12 dB vaimentaa rungon, isku ennallaan
+        Params e; e.split = true; e.splitMs = s.splitMs; e.xfadeMs = 3;
+        e.bodyChain.lowHz = 400; e.bodyChain.lowDb = -12; const auto eq = play (s, e);
+        const double rb = rms (eq, 4800, 24000) / rms (a, 4800, 24000);
+        check (rb > 0.2 && rb < 0.35, "rungon EQ: low shelf -12 dB (suhde)", rb);
+        // iskun kompressori madaltaa iskua, runko ennallaan
+        Params c; c.split = true; c.splitMs = s.splitMs; c.xfadeMs = 3;
+        c.hitChain.thrDb = -24; c.hitChain.ratio = 10; c.hitChain.attackMs = 0.1; const auto cy = play (s, c);
+        auto pk = [] (const std::vector<float>& y, size_t a0, size_t b0) { float m = 0; for (size_t i = a0; i < std::min (b0, y.size()); ++i) m = std::max (m, std::abs (y[i])); return (double) m; };
+        check (pk (cy, 20, 200) < 0.5 * pk (a, 20, 200), "iskun kompressori madaltaa iskua", pk (cy, 20, 200) / pk (a, 20, 200));
+        check (std::abs (rms (cy, 4800, 24000) / rms (a, 4800, 24000) - 1.0) < 0.01, "iskun kompressori ei koske runkoon", rms (cy, 4800, 24000) / rms (a, 4800, 24000));
+        // rungon clipperi: katto 1.0, tiheämpi
+        Params k; k.split = true; k.splitMs = s.splitMs; k.xfadeMs = 3; k.bodyChain.clipDb = 18; const auto ky = play (s, k);
+        check (pk (ky, 480, 24000) <= 1.0 + 1e-6 && rms (ky, 4800, 24000) > 2.0 * rms (a, 4800, 24000), "rungon clipperi: katto 0 dBFS, tiheämpi", pk (ky, 480, 24000));
+        // makeup
+        Params m; m.split = true; m.splitMs = s.splitMs; m.xfadeMs = 3; m.bodyChain.makeupDb = 6; const auto my = play (s, m);
+        check (std::abs (rms (my, 4800, 24000) / rms (a, 4800, 24000) - 1.9953) < 0.01, "rungon makeup +6 dB", rms (my, 4800, 24000) / rms (a, 4800, 24000));
+        // ilman jakoa ketjut eivät vaikuta
+        Params o; o.bodyChain.clipDb = 18; o.hitChain.lowDb = -12; const auto oy = play (s, o);
+        double dd = 0; for (size_t i = 0; i < std::min (a.size(), oy.size()); ++i) dd = std::max (dd, (double) std::abs (a[i] - oy[i]));
+        check (dd < 1e-6, "ketjut ohitetaan ilman jakoa", dd);
     }
     { // verho: decay lyhentää, attack pehmentää
         Params p; p.decayMs = 100; auto y = play (s, p);
