@@ -593,7 +593,8 @@ private:
 // MuoviFilter — tahallisesti 2000-luvun alun "muovinen" digitaalinen suodin (SynthEdit- ja freeware-
 // aikakausi) vertailukohdaksi ja omaksi soundikseen. Kaikki aikakauden tyypilliset ratkaisut:
 //   * float-tarkkuus (tila ja kertoimet), ei ylinäytteistystä
-//   * kertoimet päivitetään vain 32 näytteen välein ilman pehmennystä (porrastus kuuluu modulaatiossa)
+//   * kertoimet päivitetään vain 32 näytteen välein 44,1 kHz:llä (≈0,73 ms; ylinäytteistettynä samassa ajassa)
+//     ilman pehmennystä (porrastus kuuluu modulaatiossa)
 //   * ei epälineaarisuutta ytimessä; lopussa kova digitaalinen leikkaus (±1 drive-vahvistuksen jälkeen)
 // Tilat:
 //   0 = RBJ-cookbook-biquad 12 dB/okt, suora muoto I (staattiseksi EQ:ksi tehty rakenne, moduloituna nykii)
@@ -609,9 +610,11 @@ public:
         static const char* n[] = { "Muovi 12 dB", "Muovi 24 dB", "Muovi Moog" };
         return m >= 0 && m < kModes ? n[m] : "?";
     }
-    static constexpr int kBlock = 32;
-
-    void prepare (double sampleRate) { fs = (float) sampleRate; reset(); }
+    void prepare (double sampleRate)
+    {
+        fs = (float) sampleRate; block = std::max (1, (int) std::lround (32.0 * sampleRate / 44100.0)); reset();
+    }
+    int blockSize() const { return block; }
     void reset()
     {
         for (auto& b : bq) b = {};
@@ -626,7 +629,7 @@ public:
     float process (float x)
     {
         if (count == 0) update();                 // 2000-luvun säästö: kertoimet vain lohkon alussa
-        count = (count + 1) % kBlock;
+        count = (count + 1) % block;
         x *= gain;
         float y;
         if (mode == musicdspMoog)
@@ -679,7 +682,7 @@ private:
         }
     }
     float fs = 48000, tc = 1000, tr = 0, gain = 1;
-    int mode = 0, count = 0;
+    int mode = 0, count = 0, block = 32;
     Coef c;
     Df1 bq[2];
     float k = 0, p = 0, r = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0, mx = 0, my1 = 0, my2 = 0, my3 = 0;

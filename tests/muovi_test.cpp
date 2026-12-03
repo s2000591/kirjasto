@@ -38,18 +38,19 @@ int main()
         std::printf ("  %-12s resonanssi 0.8: piikki %+.1f dB\n", kh::MuoviFilter::modeName (mode), pk);
         check (pk > 6, std::string (kh::MuoviFilter::modeName (mode)) + ": resonanssi korostaa");
     }
-    // porrastus: nopea cutoff-pyyhkäisy -> lähtö muuttuu 32 näytteen lohkoissa (kertoimet pysyvät lohkon ajan)
+    // porrastus: nopea cutoff-pyyhkäisy -> lähtö muuttuu lohkoissa (kertoimet pysyvät lohkon ajan)
     {
         kh::MuoviFilter a, b; a.prepare (FS); b.prepare (FS); a.setMode (0); b.setMode (0);
-        int changesInside = 0;
-        for (int i = 0; i < 64 * 32; ++i)
+        const int B = a.blockSize(); int changesInside = 0;
+        std::printf ("  lohko %d näytettä (%.2f ms)\n", B, 1000.0 * B / FS);
+        for (int i = 0; i < 64 * B; ++i)
         {
-            const double fc = 200 * std::pow (2.0, 6.0 * i / (64 * 32));
-            a.set (fc, 0.3, 0); b.set (i % 32 == 0 ? fc : 200 * std::pow (2.0, 6.0 * (i - i % 32) / (64 * 32)), 0.3, 0);
+            const double fc = 200 * std::pow (2.0, 6.0 * i / (64 * B));
+            a.set (fc, 0.3, 0); b.set (i % B == 0 ? fc : 200 * std::pow (2.0, 6.0 * (i - i % B) / (64 * B)), 0.3, 0);
             const float x = (float) std::sin (0.05 * i);
             if (a.process (x) != b.process (x)) ++changesInside;
         }
-        check (changesInside == 0, "kertoimet päivittyvät vain 32 näytteen välein");
+        check (changesInside == 0 && B == 35, "kertoimet päivittyvät vain lohkon välein (≈0,73 ms)");
     }
     // vakaus: kaikki tilat, rajut pyyhkäisyt, täysi reso ja drive
     {
