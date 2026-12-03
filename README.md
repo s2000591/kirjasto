@@ -674,6 +674,25 @@ Kickin ja basson yhteensovitukseen (psytrance-tyyli: kickin häntä ja basso sam
 
 Testit: `tests/phase_test.cpp`.
 
+## Saturaatio (`Saturate.h`, `kfx::Saturaatio`)
+
+Neljä studiosaturaatiota samoilla nupeilla (DRIVE, TONE, MIX, OUTPUT, CHARACTER; nauhalla myös SPEED). Pienen
+signaalin vahvistus pysyy noin 0 dB:ssä, DRIVE lisää vain säröä. 2x ylinäytteistys, viive `latency()` näytettä
+(kuiva signaali viivästetään samoin). Neutraali ohitetaan.
+
+| Malli | Mitä se tekee | CHARACTER |
+|---|---|---|
+| NAUHA | esikorostus → Jiles–Atherton-hystereesi (Chowdhury, DAFx 2019) → jälkikorostus → bassokumpu ja diskantin vaimeneminen (SPEED 7,5 / 15 / 30 ips) | alibias: palautumaton magnetointi, rakeisempi |
+| PUTKI | triodikäyrä (parilliset harmoniset), biasin siirtymä ja syöttöjännitteen notkahdus tason mukana | siirtymän ja notkahduksen määrä |
+| MUUNTAJA | vain jakotaajuuden alapuoli kyllästyy (rauta), diskantti puhdas | jakotaajuus 60–300 Hz |
+| KONSOLI | hyvin lievä sinikäyrä summaukseen | – |
+
+Testit (`tests/saturate_test.cpp`): ohitus, 0 dB pienellä signaalilla, särö kasvaa DRIVElla, vakaus täydellä
+tasolla ja kohinalla, putki H2 > H3, nauha ja muuntaja parittomat, muuntajan THD 50 Hz / 3 kHz > 5, nauhan diskantti
+puristuu enemmän kuin basso, bassokumpu ja nopeuden vaikutus diskanttiin, alibias lisää säröä, konsoli lievin,
+MIX ilman kampaa, TONE-kallistus. Kuorma (48 kHz stereo, yksi ydin): nauha noin 2,8 %, muut noin 1 %.
+Huom: nauhan AC-biasia ei simuloida signaalina, vaan sen vaikutus mallin palautuvan osuuden ja koersiivisuuden kautta.
+
 ## Aikavenytys (`Stretch.h`, `kfx::Venytys`)
 
 Vanhan samplerin rakeinen time stretch (jungle-virvelin venytetty, surisevan sointuva häntä). Tulo rengaspuskuriin,
@@ -792,6 +811,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 3.12.2026
+- `Saturate.h`: saturaatio, mallit NAUHA (Jiles–Atherton), PUTKI, MUUNTAJA ja KONSOLI.
 - `Snares.h`: `wireDamp` (maton häntä tummenee, 12 dB / okt alipäästö 16 kHz → 700 Hz verhon mukana) ja `holdMs` (runko ja matto pysyvät täydellä tasolla ennen vaimenemista: tiivis virveli). Oletukset 0 = ennallaan.
 - `Stretch.h`: rakeinen aikavenytys (jungle-virvelin time stretch).
 - `Phase.h`: vaiheenkiertäjä (ROTATE, DISPERSE, BAND) kickin ja basson yhteensovitukseen.
