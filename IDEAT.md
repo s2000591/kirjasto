@@ -102,3 +102,14 @@ Virveli (Pumissa ei ole vielä virveligeneraattoria):
   kello-ideat, joten se myöhemmin.
 - Huom. glide ja pitch bend: liu'un pitää kulkea taajuuksien välillä, ei nuottinumeroiden (muuten epätasavireisessä
   asteikossa liuku vääristyy).
+- **Ajoitus:** käyttäjä 3.12.2026: mikrotonaalisuuskokeilut siirtyvät todennäköisesti vuodelle 2027 muun työn takia.
+- **Piano roll Renoiseen (3.12.2026):** muokataan Simple Pianoroll -työkalua (dufte/toimp, lähdekoodi GitHubissa:
+  ryrun/com.dufte.SimplePianoroll.xrnx, Lua) asteikkoviritteiseksi. Viritys tapahtuu syntikassa (MTS-ESP tai Scala),
+  joten piano roll vain näyttää sen: oktaavin pituus (esim. 19 tai 31 riviä), koskettimiston kuvio ja värit .scl:stä,
+  nuottien nimet (asteet tai sentit) ja moodin korostus. Syöttö, siirto ja kuuntelu toimivat sellaisinaan, koska ne
+  käsittelevät vain nuottinumeroita. Rajoitus: Renoisen nuottialue on 120 askelta (C-0…B-9), eli 19-EDO ≈ 6 oktaavia,
+  31-EDO ≈ 3,9 oktaavia. Tarkista lisenssi ennen kuin muokattu versio julkaistaan. Järjestys: ensin MTS-ESP/Scala
+  kirjastoon ja Juniperiin, sitten piano roll.
+- Taustaa (3.12.2026): Ableton Live 12 tekee tämän valmiiksi (Scala-viritys muuttaa piano rollin), Reaperin piano rollin
+  nuottien nimet ja määrän voi muokata. Kohtuuhintaisin mikrotonaalinen ohjain on Intuitive Instruments Exquis (+ alk. 359 €,
+  61 kuusikulmaista MPE-näppäintä); LinnStrument 128 ja Lumatone selvästi kalliimpia.
