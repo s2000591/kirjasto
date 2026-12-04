@@ -414,9 +414,11 @@ public:
 
 private:
     struct S { double s1 = 0, s2 = 0; };
-    struct C { double a1 = 0, a2 = 0, a3 = 0, k = 1; };
+    struct C { double a1 = 0, a2 = 0, a3 = 0, k = 1, sq = 1; };
 
-    // TPT-SVF, tila 0..3 liukuen LP → BP → HP → lovi; tilan s1 epälineaarisuus pitää itseoskilloinnin rajoissa
+    // TPT-SVF, tila 0..3 liukuen LP → BP → HP → lovi; tilan s1 epälineaarisuus pitää itseoskilloinnin rajoissa.
+    // Resonaattorina huippuvahvistus on Q^0,7 kaikissa tiloissa: kapea kaista ei hiljene olemattomiin (BP:n
+    // huippu olisi muuten 1 ja LP/HP:n Q), ja korkea resonanssi soi selvästi mutta ei räjähdä
     static double tick (S& s, const C& c, double x, double mode)
     {
         const double v3 = x - s.s2;
@@ -424,7 +426,7 @@ private:
         const double v2 = s.s2 + c.a2 * s.s1 + c.a3 * v3;
         s.s1 = 2 * v1 - s.s1; s.s2 = 2 * v2 - s.s2;
         if (std::abs (s.s1) > 4.0) s.s1 = 4.0 * std::tanh (s.s1 / 4.0);
-        const double lp = v2, bp = c.k * v1, hp = x - c.k * v1 - v2, nt = x - c.k * v1;
+        const double lp = v2 * c.sq * c.k, bp = c.k * v1 * c.sq, hp = (x - c.k * v1 - v2) * c.sq * c.k, nt = x - c.k * v1;
         const int i = std::clamp ((int) mode, 0, 2);
         const double f = std::clamp (mode - i, 0.0, 1.0);
         const double a[4] = { lp, bp, hp, nt };
@@ -471,7 +473,7 @@ private:
                 const double fc = std::clamp (t.hz[k] * tr * det, 15.0, 0.45 * fs);
                 const double gg = std::tan (kPiRes * fc / fs);
                 auto& cc = co[c][k];
-                cc.k = 1.0 / q;
+                cc.k = 1.0 / q; cc.sq = q < 1.0 ? q : std::pow (q, 0.7);
                 cc.a1 = 1.0 / (1.0 + gg * (gg + cc.k)); cc.a2 = gg * cc.a1; cc.a3 = gg * cc.a2;
             }
         }

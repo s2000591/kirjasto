@@ -1176,6 +1176,19 @@ Kuivat vertailut: kaiuille `rv00`/`rv01`, delayille `dl00`–`dl02` (sama rumpuk
 | `pk30_ilmakeha_shm_soinnut.mp3` | SHM, ikuinen shimmer-häntä |
 | `pk31_ilmakeha_duckaus_rummut.mp3` | Regen 0,95: rummut duckaavat hännän, rakenne R |
 
+### Sadekone ja Tulivuori (`demos/render_sadekone.cpp`)
+
+| Tiedosto | Mitä |
+|---|---|
+| `sk01_sadekone_pisarat.mp3` | Näppäilymelodia, Pisarat-kuvio 14 hanaa, BP-suotimet tummasta kirkkaaseen, satunnaisuus 0,35 |
+| `sk02_sadekone_arpeggio.mp3` | Soinnut, Kiihtyvä 16 hanaa, sävelkaari +12, feedbackissa +7 (spiraali ylös) |
+| `sk03_sadekone_kampa.mp3` | Rumpukomppi, 3-3-2-kuvio ja sävelkaari −12, rinnakkainen Fibonacci-kampa, jonka sävel vaihtuu kuin MIDIstä |
+| `sk04_sadekone_jaatyva.mp3` | Soinnut sarjassa olevan kamman läpi, Satunnainen-kuvio, sävel −5 ja kaari +10, jäädytys 5–12 s |
+| `tv01_tulivuori_vokaalit.mp3` | Saha-drooni, Vokaalit-pankki: makro a → e → i → o → u ja takaisin |
+| `tv02_tulivuori_laava.mp3` | Rumpukomppi, Laava-pankki: makro nousee 0 → 1, drive 0,6 |
+| `tv03_tulivuori_kellot.mp3` | Klikit, Kellot-pankki askeltilassa: jokainen isku siirtää seuraavaan tilaan (`advance()`) |
+| `tv04_tulivuori_sointu.mp3` | Kohinapulssit, Sointu-pankki: Am–F–C–G liukuen |
+
 ## Rakentaminen
 
 ```sh
