@@ -45,6 +45,13 @@ int main()
         check (std::abs (f - 440) < 6, "MARIMBA: perussävel 440 Hz", f);
         p.tune = 220; check (std::abs (zeroHz (render (p), fs, 0.05, 0.3) - 220) < 4, "MARIMBA: 220 Hz", zeroHz (render (p), fs, 0.05, 0.3));
     }
+    { // KELLO: materiaali muuttaa osasäveliä (kieli = harmoninen: 2. osasävel oktaavi; kello: hum oktaavi alempana)
+        auto p = defs (Perc::mKello); p.tone = 0; p.noise = 0; p.material = 0; p.damp = 0.2;
+        auto y0 = render (p); p.material = 2; auto y2 = render (p);
+        bool fin = true; for (float v : y2) fin &= std::isfinite (v);
+        double d = 0, e = 0; for (size_t i = 0; i < std::min (y0.size(), y2.size()); ++i) { d += std::pow (y0[i] - y2[i], 2.0); e += (double) y0[i] * y0[i]; }
+        check (fin && d / e > 0.3, "KELLO: materiaali muuttaa ääntä (erotus / energia)", d / e);
+    }
     { // KLUP: sävel nousee
         auto p = defs (Perc::mKlup); p.decayMs = 300;
         auto y = render (p);

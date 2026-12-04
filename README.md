@@ -235,9 +235,11 @@ Yksi bassorumpuääni, kahdeksan rungon mallia ja yhteinen ketju. Lasketaan 2× 
 ### Percs.h: oheisrummut (`kdrum::Perc`)
 
 Modaalisynteesi: isku herättää 1-16 vaimenevaa moodia, lisäksi kaistanpäästetty kohinapurske ja sävelverho.
-13 mallia: KLOP (puupalikka), KLIP (klaavit), KLUP (vesipisara, sävel nousee), KLONK (peltipurkki), TOM, CONGA,
+14 mallia: KLOP (puupalikka), KLIP (klaavit), KLUP (vesipisara, sävel nousee), KLONK (peltipurkki), TOM, CONGA,
 BONGO, TABLA (sävel liukuu ylös), COWBELL (808: kanttiaaltojen parittomat harmoniset moodeina kaistanpäästön läpi),
-BELL (agogo), MARIMBA, TRIANGLE ja SHAKER (hiukkaskohina). Yhteiset säätimet: sävel, decay, sävy, hajonta
+BELL (agogo), MARIMBA, TRIANGLE, SHAKER (hiukkaskohina) ja KELLO (Kello-syntikan modaalitaulukot
+`kfx::modeRatio`: `Params::material` liukuu kielestä 0 puuhun 1, kirkonkelloon 2 ja lasiin 3; 16 moodia, SPREAD venyttää
+suhteita, lyöntikohta kuten Kellossa). Yhteiset säätimet: sävel, decay, sävy, hajonta
 (epäharmonisuus), materiaali, kapulan kovuus (rajataajuus ja iskun pituus), lyöntikohta, kohina, rulla (2-5 iskua,
 lisätään moodeihin, joten edellinen soi yhä), elävyys (vaihtelu joka iskulla), leveys, särö, suotimet ja velocity.
 `Perc::def(model)` antaa mallin oletukset isännälle. Testit: `tests/percs_test.cpp`.

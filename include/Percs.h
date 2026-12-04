@@ -4,7 +4,8 @@
 // lisäksi kaistanpäästetty kohinapurske ja sävelverho. Mallit:
 //   KLOP (puupalikka), KLIP (klaavit / kantti), KLUP (vesipisara: sävel nousee), KLONK (peltipurkki),
 //   TOM, CONGA, BONGO, TABLA (sävel liukuu ylös), COWBELL (808-tyyppi: kaksi kanttiaaltoa + kaistanpäästö),
-//   BELL (agogo), MARIMBA, TRIANGLE, SHAKER (hiukkaskohina)
+//   BELL (agogo), MARIMBA, TRIANGLE, SHAKER (hiukkaskohina),
+//   KELLO (Kello-syntikan modaalitaulukot: MATERIAL liukuu kielestä puuhun, kirkonkelloon ja lasiin, 16 moodia)
 // Yhteiset säätimet: sävel, decay, sävy (osasävelten kallistus), hajonta (epäharmonisuus), materiaali (korkeat
 // vaimenevat nopeammin), kovuus (kapulan pehmeys), lyöntikohta, sävelverho, kohina, rulla (2-5 iskua), elävyys.
 // Reaaliaikaturvallinen: ei varauksia. prepare(fs) -> trigger(params, seed) -> tick().
@@ -13,16 +14,17 @@
 #include <cmath>
 #include <cstdint>
 #include "Drums.h"
+#include "Resonators.h"   // KELLO: kfx::modeRatio (Kello-syntikan materiaalit)
 
 namespace kdrum
 {
 class Perc
 {
 public:
-    enum Model { mKlop = 0, mKlip, mKlup, mKlonk, mTom, mConga, mBongo, mTabla, mCowbell, mBell, mMarimba, mTriangle, mShaker, mCount };
+    enum Model { mKlop = 0, mKlip, mKlup, mKlonk, mTom, mConga, mBongo, mTabla, mCowbell, mBell, mMarimba, mTriangle, mShaker, mKello, mCount };
     static const char* modelName (int m)
     {
-        static const char* n[mCount] = { "KLOP", "KLIP", "KLUP", "KLONK", "TOM", "CONGA", "BONGO", "TABLA", "COWBELL", "BELL", "MARIMBA", "TRIANGLE", "SHAKER" };
+        static const char* n[mCount] = { "KLOP", "KLIP", "KLUP", "KLONK", "TOM", "CONGA", "BONGO", "TABLA", "COWBELL", "BELL", "MARIMBA", "TRIANGLE", "SHAKER", "KELLO" };
         return n[std::clamp (m, 0, mCount - 1)];
     }
     struct Def
@@ -48,6 +50,7 @@ public:
             { 440, 500, 0.4, 0.0, 3000, 5, 0, 5, 3, { 1, 3.93, 9.54 }, { 1, 0.35, 0.12 }, { 1, 0.4, 0.2 } },                                              // MARIMBA
             { 1300, 1800, 1.0, 0.02, 8000, 3, 0, 5, 8, { 1, 1.51, 2.02, 2.54, 3.04, 3.55, 4.08, 4.62 }, { 0.6, 0.8, 1, 0.9, 0.8, 0.6, 0.5, 0.4 }, { 1, 0.9, 0.85, 0.8, 0.7, 0.65, 0.6, 0.55 } }, // TRIANGLE
             { 6500, 120, 1.0, 1.0, 6500, 120, 0, 5, 0, {}, {}, {} },                                                                                     // SHAKER (oma)
+            { 523, 1800, 0.8, 0.03, 6000, 4, 0, 5, 0, {}, {}, {} },                                                                                      // KELLO (oma)
         };
         return d[std::clamp (m, 0, mCount - 1)];
     }
@@ -69,6 +72,7 @@ public:
         double drive = 0.0;
         double hp = 30, lp = 20000;
         double vel = 1.0, velLevel = 0.6, velTone = 0.3;
+        double material = 2.0;    // KELLO: 0 kieli, 1 puu, 2 kirkonkello, 3 lasi (liukuu)
     };
 
     void prepare (double sampleRate) { fs = sampleRate; on = false; }
@@ -105,6 +109,24 @@ public:
                     addMode (f, bp / h, dec * (1.0 - 0.3 * (h > 3)), osc ? 0.3 : -0.3);
                 }
             cowbell = true;
+        }
+        else if (w == mKello)
+        {
+            // Kello-syntikan materiaalit (kfx::modeRatio). SPREAD venyttää suhteita (epäharmonisemmaksi), STRIKE on
+            // iskukohta (reunalta ohut ja kirkas), DAMP vaimentaa ylemmät nopeammin (puu, kumi), TONE kallistaa.
+            cowbell = false;
+            const double st = 1.0 + 0.7 * std::clamp (p.spread, -0.5, 0.5);
+            const double pos = 0.02 + 0.48 * std::clamp (p.strike, 0.0, 1.0);
+            for (int k = 0; k < kMax && nm < kMax; ++k)
+            {
+                const double r = std::pow (kfx::modeRatio (p.material, k), st);
+                const double f = f0 * r;
+                if (f > 0.45 * fs || f < 20.0) continue;
+                double a = std::pow (r, -0.6 + 0.9 * tone) * (0.15 + 0.85 * std::abs (std::sin (kPi * pos * r)));
+                a /= std::sqrt (1.0 + std::pow (f / fc, 4.0));
+                const double dk = dec / (1.0 + 4.0 * std::clamp (p.damp, 0.0, 1.0) * std::pow (std::max (0.0, r - 1.0), 0.8));
+                addMode (f, a, dk, (k % 2 ? 1.0 : -1.0) * std::clamp (p.width, 0.0, 1.0) * 0.7 * (k > 0));
+            }
         }
         else
         {
