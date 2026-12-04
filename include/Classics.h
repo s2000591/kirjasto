@@ -3,8 +3,9 @@
 //   MoogLadder     Moog-transistoriporras, Huovilaisen epälineaarinen malli: 24 dB/okt, tanh
 //                  jokaisessa asteessa, puolen näytteen takaisinkytkentä, basso ohenee resolla
 //   SemSvf         Oberheim SEM: 12 dB tilamuuttuja, jatkuva LP → lovi → HP, pehmeä, ei kirku
-//   Korg35         Korg MS-20 (Korg35-piiri): Sallen–Key, diodit takaisinkytkennässä, LP ja HP,
-//                  kirkuu ja raapii resonanssilla
+//   Korg35         Korg MS-20: Sallen–Key, rajoitin takaisinkytkennässä, LP ja HP. Kaksi versiota
+//                  (setVariant): Korg35 (vanhempi: pehmeä, kohisee) ja OTA (uudempi: kovempi resonanssi,
+//                  rosoinen purske, kun resonanssi osuu mataliin harmonisiin). Viritetty äänitteestä
 //   Ir3109         Roland IR3109 (Jupiter-8, Juno-106): OTA-porras, tanh erotuksesta, osittainen
 //                  bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa
 //   Polivoks       Polivoks (1982): operaatiovahvistinintegraattorit, joiden nopeus on rajallinen
@@ -215,48 +216,87 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Korg35 (MS-20): Sallen–Key, epälineaarisuus takaisinkytkennässä (Pirkle-rakenne).
-// setMode: 0 = LP, 1 = HP
+// Korg MS-20: Sallen–Key-alipäästö, jonka resonanssin rajoitin on TAKAISINKYTKENNÄSSÄ (ei signaalitiellä).
+// setMode: 0 = LP, 1 = HP. setVariant: 0 = Korg35 (vanhempi), 1 = OTA (uudempi, LM13600).
+//
+// Viritetty 4.12.2026 äänitteestä, jossa samat nuotit soivat vuorotellen kummallakin suotimella (saha 65 Hz,
+// cutoff-pyyhkäisy verholla). Mitattua, sahan huippu = 1 (perussävel 0 dB):
+//   * resonanssi pysyy, vaikka tulo on kova: signaalitie on lineaarinen, vain takaisinkytkentä rajoittuu.
+//     Vanha malli leikkasi myös signaalin, jolloin resonanssi katosi kokonaan nimellistasolla (tulo 1).
+//   * pieni resonoiva harmoninen vahvistuu jopa +20 dB (K35) / +24 dB (OTA); iso rajoittuu: resonanssin taso
+//     kyllästyy noin +5 dB:iin (K35, pehmeä diodipari, lähes siniä) ja +10 dB:iin (OTA).
+//   * OTA rajoittaa kovalla ja epäsymmetrisellä polvella: kun resonanssi osuu mataliin harmonisiin, syntyy
+//     koko spektrin rosoinen purske (parilliset ja parittomat); K35 pysyy puhtaana.
+//   * K35 kohisee noin 8 dB enemmän (lähdön kohina, Analogisuus säätää; 0 = ei kohinaa).
+// Rakenne: y1 = LP(u), y2 = LP(y1), u = x + k * raja (y1 - y2)  ->  H = 1 / (s^2 + (2 - k) s + 1), k = 2 itseoskilloi.
+// Viiveetön silmukka ratkaistaan Newtonilla (yksi tuntematon: b = y1 - y2). Ylipäästö (mode 1) on Pirkle-rakenne.
 class Korg35 : public ClassicBase<Korg35>
 {
 public:
-    void coreReset() { a1 = {}; a2 = {}; a3 = {}; }
+    void setVariant (int v) { ota = v != 0; }
+    void coreReset() { a1 = {}; a2 = {}; a3 = {}; z1 = z2 = 0; }
     double tick (double x, double fmOct)
     {
         const double g = an::gOf (fcNow (fmOct), fs2);
         const double G = g / (1.0 + g);
-        const double K = 0.01 + 2.05 * res;                  // ~2 = itseoskillointi
         const double in = x * (1.0 + 3.0 * drive);
-        double y;
         if (mode == 1)
         {
+            const double K = 0.01 + 2.05 * res;
             a1.set (g * an.mis[0]); a2.set (g * an.mis[1]); a3.set (g * an.mis[2]);
             const double y1 = a1.hp (in);
             const double S35 = (-G / (1.0 + g)) * a2.z + (1.0 / (1.0 + g)) * a3.z;
             const double alpha = 1.0 / (1.0 - K * G + K * G * G);
             double u = alpha * (y1 + S35);
-            y = K * u;
+            double y = K * u;
             y = an::diode (y, 0.9);
             a3.lp (a2.hp (y));
             y /= K;
+            return y / (1.0 + 1.5 * drive);
         }
-        else
+        // --- alipäästö
+        const double k = (ota ? 2.3 : 2.2) * std::pow (res, 0.6);
+        const double g1 = g * an.mis[0], g2 = g * an.mis[1];
+        const double G1 = g1 / (1.0 + g1), G2 = g2 / (1.0 + g2);
+        // y1 = G1 u + (1 - G1) z1;  y2 = G2 y1 + (1 - G2) z2;  b = y1 - y2 = al u + be
+        const double al = (1.0 - G2) * G1, be = (1.0 - G2) * ((1.0 - G1) * z1 - z2);
+        const double c = al * in + be;
+        double b = c + al * k * lim (bPrev);
+        for (int it = 0; it < 3; ++it)
         {
-            a1.set (g * an.mis[0]); a2.set (g * an.mis[1]); a3.set (g * an.mis[2]);
-            const double y1 = a1.lp (in);
-            const double b2 = (K - K * G) / (1.0 + g), b3 = -1.0 / (1.0 + g);
-            const double S35 = b3 * a3.z + b2 * a2.z;
-            const double alpha = 1.0 / (1.0 - K * G + K * G * G);
-            double u = alpha * (y1 + S35);
-            u = an::diode (u, 0.9);                          // MS-20:n diodit
-            y = K * a2.lp (u);
-            a3.hp (y);
-            y /= K;
+            double d; const double f = limD (b, d);
+            b -= (b - al * k * f - c) / (1.0 - al * k * d);
         }
-        return y / (1.0 + 1.5 * drive);
+        bPrev = b;
+        const double u = in + k * lim (b);
+        // asteet: puskurivahvistimien kiskot tulevat vastaan vasta kovalla DRIVElla
+        double y1 = G1 * u + (1.0 - G1) * z1; z1 = 2.0 * y1 - z1;
+        y1 = an::rail (y1, 4.0);
+        double y2 = G2 * y1 + (1.0 - G2) * z2; z2 = 2.0 * y2 - z2;
+        z1 = std::clamp (z1, -12.0, 12.0); z2 = std::clamp (z2, -12.0, 12.0);
+        if (ota)
+        {
+            // OTA-version lähtöaste leikkaa, kun resonanssi ja signaali yhdessä ylittävät sen (sahan huippu 1 mahtuu
+            // puhtaana): tästä tulee rosoinen purske, kun resonanssi osuu mataliin harmonisiin. Epäsymmetrinen.
+            const double hi = 1.6, lo = 2.0, th = y2 >= 0.0 ? hi : lo, v = y2 / th, v2 = v * v, v8 = v2 * v2 * v2 * v2;
+            y2 = y2 / std::sqrt (std::sqrt (std::sqrt (1.0 + v8)));
+        }
+        y2 += (ota ? 1.3e-3 : 3.2e-3) * an.amount * an.rnd();   // lähdön kohina (K35 kohisee enemmän)
+        return y2 / (1.0 + 1.5 * drive);
     }
 private:
+    // takaisinkytkennän rajoitin: pehmeä (tanh), jotta itseoskillointi pysyy vireessä. K35 rajoittaa aikaisemmin;
+    // OTA päästää resonanssin kovemmaksi, ja sen rosoisuus syntyy lähtöasteen leikkauksesta (tick).
+    double lim (double b) const { double d; return limD (b, d); }
+    double limD (double b, double& d) const
+    {
+        const double th = ota ? 2.4 : 1.1, t = std::tanh (b / th);
+        d = 1.0 - t * t;
+        return th * t;
+    }
     an::Tpt1 a1, a2, a3;
+    double z1 = 0, z2 = 0, bPrev = 0;
+    bool ota = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -613,10 +653,11 @@ private:
 
 // ---------------------------------------------------------------------------
 // Kaikki klassikot yhden tyyppivalitsimen takana (järjestys pysyvä: uudet loppuun)
-enum ClassicType { cMoog = 0, cSem, cMs20, cIr3109, cPolivoks, cWasp, cSteiner, cVcs3, cZPlane, cSerge, cClassicCount };
+// cMs20 = MS-20:n vanhempi Korg35-suodin, cMs20Ota = uudempi OTA-suodin (lisätty loppuun: vanhat numerot pysyvät)
+enum ClassicType { cMoog = 0, cSem, cMs20, cIr3109, cPolivoks, cWasp, cSteiner, cVcs3, cZPlane, cSerge, cMs20Ota, cClassicCount };
 inline const char* classicName (int t)
 {
-    static const char* n[] = { "Moog", "SEM", "MS-20", "IR3109", "Polivoks", "Wasp", "Steiner-Parker", "VCS3", "Z-plane", "Serge VCFQ" };
+    static const char* n[] = { "Moog", "SEM", "MS-20", "IR3109", "Polivoks", "Wasp", "Steiner-Parker", "VCS3", "Z-plane", "Serge VCFQ", "MS-20 OTA" };
     return (t >= 0 && t < cClassicCount) ? n[t] : "?";
 }
 
@@ -628,8 +669,9 @@ public:
         moog.prepare (fs, seed); sem.prepare (fs, seed); ms20.prepare (fs, seed); ir.prepare (fs, seed);
         pol.prepare (fs, seed); wasp.prepare (fs, seed); sp.prepare (fs, seed); vcs.prepare (fs, seed);
         zp.prepare (fs, seed); serge.prepare (fs, seed);
+        ms20o.prepare (fs, seed); ms20o.setVariant (1);
     }
-    void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); }
+    void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); ms20o.reset(); }
     void setType (int t) { if (t != type) { type = std::clamp (t, 0, (int) cClassicCount - 1); reset(); } }
     int getType() const { return type; }
     // kaikki asetukset kerralla; mode tulkitaan suodinkohtaisesti, morph = SEM:n LP-lovi-HP ja Z-planen morph
@@ -647,6 +689,7 @@ public:
             case cSteiner: apply (sp); break;
             case cVcs3: apply (vcs); break;
             case cZPlane: apply (zp); zp.setMorph (morph); break;
+            case cMs20Ota: apply (ms20o); break;
             default: apply (serge); break;
         }
     }
@@ -663,6 +706,7 @@ public:
             case cSteiner: return sp.process (x, fmOct);
             case cVcs3: return vcs.process (x, fmOct);
             case cZPlane: return zp.process (x, fmOct);
+            case cMs20Ota: return ms20o.process (x, fmOct);
             default: return serge.process (x, fmOct);
         }
     }
@@ -672,6 +716,6 @@ public:
 
 private:
     int type = cMoog;
-    MoogLadder moog; SemSvf sem; Korg35 ms20; Ir3109 ir; Polivoks pol; Wasp wasp; SteinerParker sp; Vcs3 vcs; ZPlane zp; SergeVcfq serge;
+    MoogLadder moog; SemSvf sem; Korg35 ms20; Ir3109 ir; Polivoks pol; Wasp wasp; SteinerParker sp; Vcs3 vcs; ZPlane zp; SergeVcfq serge; Korg35 ms20o;
 };
 } // namespace kh

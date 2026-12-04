@@ -159,7 +159,7 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 |---|---|---|
 | `kh::MoogLadder` | Moog-transistoriporras | Huovilaisen epälineaarinen malli: 24 dB/okt, tanh jokaisessa asteessa, puolen näytteen takaisinkytkentä. Basso ohenee resolla, lämmin ja tukeva |
 | `kh::SemSvf` | Oberheim SEM | 12 dB tilamuuttuja, jatkuva LP → lovi → HP (`setMorph`), BP (`setMode(200)`). Pehmeä, ei kirku eikä itseoskilloi |
-| `kh::Korg35` | Korg MS-20 | Sallen–Key, diodit takaisinkytkennässä. LP (0) ja HP (1). Kirkuu ja raapii resonanssilla |
+| `kh::Korg35` | Korg MS-20 | Sallen–Key, rajoitin takaisinkytkennässä (signaalitie lineaarinen, joten resonanssi säilyy kovallakin tulolla). LP (0) ja HP (1). `setVariant(0)` = vanhempi Korg35 (pehmeä rajoitus, kohisee), `setVariant(1)` = uudempi OTA (resonanssi noin 5 dB kovempi, lähtöaste leikkaa rosoisesti, kun resonanssi osuu mataliin harmonisiin). `ClassicFilter`issa tyypit `cMs20` ja `cMs20Ota`. Viritetty 4.12.2026 äänitteestä, jossa samat nuotit soivat kummallakin suotimella: resonoivan harmonisen vahvistus ja kyllästystaso osuvat muutaman dB:n sisään. Nimellistaso: tulon huippu noin 1 |
 | `kh::Ir3109` | Roland Jupiter-8 / Juno-106 | OTA-porras (tanh erotuksesta), osittainen bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa |
 | `kh::Polivoks` | Polivoks (1982) | Operaatiovahvistinintegraattorit, joiden nopeus on rajallinen ja jotka törmäävät kiskoihin: resonanssi rämisee ja ryskää. LP (0), BP (1) |
 | `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi |

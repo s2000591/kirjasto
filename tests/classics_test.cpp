@@ -60,6 +60,38 @@ int main()
             check(rms > 0.02 && std::abs(fr / 1000.0 - 1.0) < tol, nm + ": itseoskilloi " + std::to_string(fr) + " Hz (cutoff 1000)");
         }
     }
+    { // MS-20 (4.12.2026, viritetty äänitteestä): resonanssi säilyy nimellistasolla (saha, huippu 1), kyllästyy
+      // isolla harmonisella, OTA on voimakkaampi ja rosoisempi, K35 kohisee enemmän
+        auto run = [] (int variant, double res, double amp, double cut, double f0, double& peakDb, double& hfDb)
+        {
+            Korg35 f; f.prepare(FS, 5); f.setVariant(variant); f.setAnalog(0.0); f.setResonance(res); f.setCutoff(cut);
+            const int N = 48000; std::vector<double> y((size_t)N); double ph = 0;
+            for (int i = 0; i < N; ++i)
+            {
+                double x = 0; for (int k = 1; k * f0 < 20000; ++k) x += std::sin(2 * kPi * k * ph) / k;
+                ph += f0 / FS; ph -= std::floor(ph);
+                y[(size_t)i] = f.process((float)(amp * 2.0 / kPi * x)) / amp;
+            }
+            auto tone = [&](double fr) { double re = 0, im = 0; for (int i = N / 2; i < N; ++i) { re += y[(size_t)i] * std::cos(2 * kPi * fr * i / FS); im += y[(size_t)i] * std::sin(2 * kPi * fr * i / FS); } return 2.0 * std::sqrt(re * re + im * im) / (N / 2); };
+            const int kh = (int)std::lround(cut / f0);
+            // resonoivan harmonisen vahvistus suhteessa sahan samaan harmoniseen
+            peakDb = 20 * std::log10(tone(kh * f0) / (2.0 / kPi / kh) + 1e-12);
+            double hf = 0; int n = 0; for (int k = 10 * kh; k <= 14 * kh; ++k) { hf += tone(k * f0); ++n; }
+            hfDb = 20 * std::log10(hf / n + 1e-12);
+        };
+        double pk, hf, pkO, hfO, pkLoud, pkBig, hfBigK, pkBigO, hfBigO;
+        run(0, 0.95, 1.0, 2000, 100, pk, hf); run(1, 0.95, 1.0, 2000, 100, pkO, hfO);
+        check(pk > 12.0 && pkO > pk, "MS-20: resonanssi säilyy nimellistasolla (K35 " + std::to_string(pk) + " dB, OTA " + std::to_string(pkO) + " dB)");
+        run(0, 0.95, 4.0, 2000, 100, pkLoud, hf);
+        check(pkLoud < pk - 4.0 && pkLoud > 0.0, "MS-20 K35: kova tulo painaa resonanssia mutta ei tapa sitä (" + std::to_string(pkLoud) + " dB)");
+        run(0, 0.95, 1.0, 200, 100, pkBig, hfBigK); run(1, 0.95, 1.0, 200, 100, pkBigO, hfBigO);
+        check(pkBig < pk - 4.0 && pkBigO > pkBig + 2.0 && hfBigO > hfBigK + 10.0,
+              "MS-20: iso harmoninen kyllästyy (K35 " + std::to_string(pkBig) + " dB, OTA " + std::to_string(pkBigO) + " dB), OTA rosoisempi (yläharmoniset "
+              + std::to_string(hfBigK) + " / " + std::to_string(hfBigO) + " dB)");
+        auto noise = [] (int variant) { Korg35 f; f.prepare(FS, 5); f.setVariant(variant); f.setAnalog(0.5); f.setResonance(0.2); f.setCutoff(100);
+            double e = 0; for (int i = 0; i < 48000; ++i) { const float v = f.process(0.0f); if (i > 4800) e += v * v; } return 10 * std::log10(e / 43200 + 1e-20); };
+        check(noise(0) > noise(1) + 5.0 && noise(0) < -60.0, "MS-20: K35 kohisee enemmän kuin OTA (" + std::to_string(noise(0)) + " / " + std::to_string(noise(1)) + " dB)");
+    }
     { // analogisuus: eri siemenet = eri yksilöt; analogisuus 0 = käytännössä samat
         auto diff = [](double analog) {
             MoogLadder a, b; a.prepare(FS, 1); b.prepare(FS, 2);
