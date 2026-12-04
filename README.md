@@ -1184,6 +1184,7 @@ Kuivat vertailut: kaiuille `rv00`/`rv01`, delayille `dl00`–`dl02` (sama rumpuk
 | `sk02_sadekone_arpeggio.mp3` | Soinnut, Kiihtyvä 16 hanaa, sävelkaari +12, feedbackissa +7 (spiraali ylös) |
 | `sk03_sadekone_kampa.mp3` | Rumpukomppi, 3-3-2-kuvio ja sävelkaari −12, rinnakkainen Fibonacci-kampa, jonka sävel vaihtuu kuin MIDIstä |
 | `sk04_sadekone_jaatyva.mp3` | Soinnut sarjassa olevan kamman läpi, Satunnainen-kuvio, sävel −5 ja kaari +10, jäädytys 5–12 s |
+| `sk05_sadekone_makro.mp3` | Sadekone-pluginin makro tihkusta myrskyyn (16 s) ja takaisin (effects-repon `tools/MacroDemo.cpp`) |
 | `tv01_tulivuori_vokaalit.mp3` | Saha-drooni, Vokaalit-pankki: makro a → e → i → o → u ja takaisin |
 | `tv02_tulivuori_laava.mp3` | Rumpukomppi, Laava-pankki: makro nousee 0 → 1, drive 0,6 |
 | `tv03_tulivuori_kellot.mp3` | Klikit, Kellot-pankki askeltilassa: jokainen isku siirtää seuraavaan tilaan (`advance()`) |
