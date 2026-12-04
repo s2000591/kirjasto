@@ -21,6 +21,10 @@
 //   Diffuusioviive toistot sumenevat allpass-ketjussa joka kierroksella kaiuksi
 //   Aikakone      OAM Time Machine / Tap-O-Matic -henkinen 8 hanan delay
 //   Ilmakeha      NE Electus Versio -henkinen kellotettu ilmakehägeneraattori (16 linjaa, Dense, Regen, LIM/DST/SHM, L/C/R)
+//   Monikampa     kampa-resonaattori, jonka silmukasta luetaan 1–16 hanaa (Tasainen / Fibonacci / Karplus)
+//   rytmiKuvio    16 iskun paikat kuviosta (Tasainen, Kiihtyvä, Hidastuva, Swing, Fibonacci, 3-3-2, Satunnainen, Pisarat)
+//   Sadekone      Intellijel Rainmaker -henkinen 16 hanan rytmiviive (kuviot, kaaret, hanakohtainen suodin ja sävel)
+//                 ja kampa-resonaattori (rinnakkain tai sarjassa, MIDI-sävel)
 //
 // Yhteistä: prepare(fs, ...), setterit blokin välein, process(l, r) yksi stereonäyte paikallaan, mix 0..1.
 // Märällä on pehmeä katto (≤ 0,9). Ajat sekunteina; tempoon: kfx::beatsToSeconds(bpm, iskuja).
@@ -1729,6 +1733,362 @@ private:
     rv::Allpass diff[2][3];
     rv::PitchShift shim[2];
     rv::Rng rng;
+    rv::WetGuard guard;
+};
+
+// ===========================================================================
+// Monikampa: kampa-resonaattori, jonka silmukasta luetaan 1–16 hanaa (Rainmakerin kampaosan idea).
+//   setPitch(Hz) silmukan pituus (liukuu ~30 ms), setFeedback(0..0,999), setDamp(0..1) tummuu joka kierroksella,
+//   setTaps(1..16, kuvio 0 Tasainen / 1 Fibonacci / 2 Karplus = vain pisin hana eli puhdas kieli).
+//   Tulo pienenee feedbackin kasvaessa, joten taso pysyy suunnilleen samana. tick(x) yksi kanava.
+// ===========================================================================
+class Monikampa
+{
+public:
+    static constexpr int kMax = 16;
+    void prepare (double sampleRate, double lowestHz = 15.0)
+    {
+        fs = sampleRate; d.allocate ((int) (fs / std::max (5.0, lowestHz)) + 64);
+        smoothK = 1.0 - std::exp (-1.0 / (0.03 * fs));
+        dirty = true; clear();
+    }
+    void clear() { d.clear(); z = 0; len = lenT; }
+    void setPitch (double hz) { const double l = std::clamp (fs / std::max (1.0, hz), 4.0, (double) d.size() - 8); if (l != lenT) lenT = l; }
+    void setFeedback (double f) { const double v = std::clamp (f, 0.0, 0.999); if (v != fb) { fb = v; dirty = true; } }
+    void setDamp (double dm) { dampA = 1.0 - 0.92 * std::clamp (dm, 0.0, 1.0); }
+    void setTaps (int n, int pattern)
+    {
+        n = std::clamp (n, 1, kMax); pattern = std::clamp (pattern, 0, 2);
+        if (n != taps || pattern != pat) { taps = n; pat = pattern; dirty = true; }
+    }
+    double frequency() const { return fs / lenT; }
+    double tick (double x)
+    {
+        if (dirty) build();
+        len += smoothK * (lenT - len);
+        const double y = d.getf (len);
+        z += dampA * (y - z);
+        const double fbS = std::tanh (1.2 * z) / 1.2;   // pehmeä epälineaarisuus pitää resonanssin rajoissa
+        d.push ((float) (x * inG + fb * fbS));
+        double o = 0;
+        for (int k = 0; k < count; ++k) o += tg[k] * d.getf (std::max (2.0, tpos[k] * len));
+        return o * outG;
+    }
+
+private:
+    static double fib (int k) { double a = 1, b = 2; for (int j = 0; j < k; ++j) { const double c = a + b; a = b; b = c; } return a; }
+    void build()
+    {
+        dirty = false;
+        count = pat == 2 ? 1 : taps;
+        double gs = 0;
+        for (int k = 0; k < count; ++k)
+        {
+            const double p = pat == 2 ? 1.0 : pat == 1 ? fib (k) / fib (count - 1) : (k + 1.0) / count;
+            tpos[k] = std::clamp (p, 0.0, 1.0);
+            tg[k] = 1.0 - 0.5 * k / std::max (1, count);
+            gs += tg[k];
+        }
+        inG = std::sqrt (1.0 - fb * fb * 0.98);
+        outG = 1.0 / std::max (1.0, gs);
+    }
+    rv::Delay d;
+    double fs = 48000, len = 100, lenT = 100, z = 0, fb = 0.9, dampA = 0.7, smoothK = 0.001, inG = 0.4, outG = 1;
+    double tpos[kMax] {}, tg[kMax] {};
+    int taps = 1, pat = 0, count = 1;
+    bool dirty = true;
+};
+
+// ===========================================================================
+// Rytmikuvio: n iskun paikat 0..1 (viimeinen = 1) monihanaiseen delayhin, sekvensseriin tai rumpuihin.
+//   0 Tasainen, 1 Kiihtyvä, 2 Hidastuva, 3 Swing, 4 Fibonacci, 5 3-3-2, 6 Satunnainen, 7 Pisarat (ryppäitä)
+//   Satunnaiset kuviot käyttävät annettua generaattoria (sama siemen = sama kuvio). n enintään 16.
+// ===========================================================================
+inline const char* rytmiKuvioNimi (int k)
+{
+    static const char* n[] = { "Tasainen", "Kiihtyvä", "Hidastuva", "Swing", "Fibonacci", "3-3-2", "Satunnainen", "Pisarat" };
+    return n[std::clamp (k, 0, 7)];
+}
+inline void rytmiKuvio (int pattern, int n, rv::Rng& r, double* p)
+{
+    n = std::clamp (n, 1, 16);
+    switch (std::clamp (pattern, 0, 7))
+    {
+        default:
+        case 0: for (int k = 0; k < n; ++k) p[k] = (k + 1.0) / n; break;
+        case 1: for (int k = 0; k < n; ++k) p[k] = std::pow ((k + 1.0) / n, 0.5); break;          // kiihtyvä
+        case 2: for (int k = 0; k < n; ++k) p[k] = std::pow ((k + 1.0) / n, 1.9); break;          // hidastuva
+        case 3:                                                                                     // swing
+        {
+            // joka toinen hana myöhästyy kolmanneksen askeleesta
+            for (int k = 0; k < n; ++k) p[k] = std::min (1.0, (k + 1.0 + ((k % 2) == 0 ? 0.34 : 0.0)) / n);
+            p[n - 1] = 1.0;
+            break;
+        }
+        case 4:                                                                                     // Fibonacci
+        {
+            double a = 1, b = 2, f[16];
+            for (int k = 0; k < n; ++k) { f[k] = a; const double c = a + b; a = b; b = c; }
+            for (int k = 0; k < n; ++k) p[k] = f[k] / f[n - 1];
+            break;
+        }
+        case 5:                                                                                     // 3-3-2
+        {
+            const int iv[3] = { 3, 3, 2 };
+            double acc = 0;
+            for (int k = 0; k < n; ++k) { acc += iv[k % 3]; p[k] = acc; }
+            for (int k = 0; k < n; ++k) p[k] /= acc;
+            break;
+        }
+        case 6:                                                                                     // satunnainen
+        {
+            for (int k = 0; k < n - 1; ++k) p[k] = 0.03 + 0.94 * r.uni();
+            std::sort (p, p + n - 1);
+            p[n - 1] = 1.0;
+            break;
+        }
+        case 7:                                                                                     // pisarat: ryppäitä
+        {
+            int k = 0;
+            while (k < n)
+            {
+                const double c = 0.05 + 0.9 * r.uni();
+                const int m = 2 + (int) (r.uni() * 3.0);
+                for (int j = 0; j < m && k < n; ++j, ++k) p[k] = std::min (1.0, c + j * (0.012 + 0.02 * r.uni()));
+            }
+            std::sort (p, p + n);
+            p[n - 1] = 1.0;
+            break;
+        }
+    }
+}
+
+// ===========================================================================
+// Sadekone: 16 hanan rytmiviive ja kampa-resonaattori (Intellijel/Cylonix Rainmaker -henkinen, yksinkertaistettu,
+// oma toteutus julkisen manuaalin kuvauksen pohjalta).
+//   Esikuvassa jokaista 16 hanaa säädetään erikseen. Tässä hanat säädetään kerralla "kaarilla": hanan k paikka tulee
+//   kuviosta ja sen taso, panorointi, suotimen taajuus ja sävel liukuvat ensimmäisestä viimeiseen hanaan.
+//   Satunnaisuus heittää jokaista hanaa siemenen mukaan (sama siemen = sama sade).
+//
+//   setTime(s)              koko sateen pituus = viimeisen hanan viive (enintään maxSeconds)
+//   setTaps(1..16)          hanojen määrä
+//   setPattern(0..7)        Tasainen, Kiihtyvä, Hidastuva, Swing, Fibonacci, 3-3-2, Satunnainen, Pisarat
+//   setLevels(kaari −1..1)  − = hanat hiljenevät loppua kohti, + = voimistuvat, 0 = tasan
+//   setSpread(leveys 0..1)  hanat vuorotellen vasemmalle ja oikealle, leviävät loppua kohti
+//   setFilter(tyyppi 0 ohi / 1 LP / 2 BP / 3 HP, Hz, reso 0..1, kaari −1..1)
+//                           kaari: ensimmäinen hana kaari·3 oktaavia alempana ja viimeinen yhtä paljon ylempänä
+//   setPitch(st −12..12, kaari st −12..12, rae s)  kaikkien hanojen sävel + kaari (viimeinen hana saa koko kaaren),
+//                           rakeinen sävelsiirto suoraan viivelinjasta
+//   setRandom(määrä 0..1, siemen)  heittää paikkaa, tasoa, panorointia, taajuutta ja säveltä
+//   setFeedback(0..1.1, sävy −1..1, sävel st)  feedback viimeisestä hanasta (ennen suodinta). Sävy = DJ-suodin,
+//                           sävel siirtää jokaista kierrosta (spiraali)
+//   setComb(reitti 0 ohi / 1 rinnakkain / 2 sarjassa, Hz, feedback 0..1, sävy 0..1, hanoja 1..16, kuvio 0..2, taso)
+//                           kuviot: Tasainen, Fibonacci, Karplus (vain pisin hana = puhdas kieli)
+//   noteOn(n)               asettaa kamman sävelen (setCombFollow(true))
+//   setFreeze(bool), setMix(0..1)
+// ===========================================================================
+class Sadekone
+{
+public:
+    static constexpr int kTaps = 16;
+    void prepare (double sampleRate, double maxSeconds = 10.0, uint32_t seed = 1)
+    {
+        fs = sampleRate; (void) seed;
+        maxT = std::clamp (maxSeconds, 0.1, 20.0);
+        for (auto& b : buf) b.allocate ((int) ((maxT + 0.5) * fs) + 64);
+        for (auto& c : comb) c.prepare (fs, 15.0);
+        for (auto& p : fbShift) p.prepare (fs, 0.06);
+        guard.prepare (fs);
+        smoothK = 1.0 - std::exp (-1.0 / (0.03 * fs));
+        dirty = true;
+        reset();
+    }
+    void reset()
+    {
+        if (dirty) build();
+        for (auto& b : buf) b.clear();
+        for (auto& p : fbShift) p.clear();
+        for (auto& t : tp) { t.d = t.dT; t.ph = 0; for (auto& f : t.f) f.reset(); }
+        for (auto& c : comb) c.clear();
+        for (int c = 0; c < 2; ++c) { tone[c].reset(); fbs[c] = 0; }
+    }
+    void setTime (double s) { upd (time, std::clamp (s, 0.002, maxT)); }
+    void setTaps (int n) { updI (N, std::clamp (n, 1, kTaps)); }
+    void setPattern (int p) { updI (pattern, std::clamp (p, 0, 7)); }
+    void setLevels (double curve) { upd (lvlCurve, std::clamp (curve, -1.0, 1.0)); }
+    void setSpread (double w) { upd (spread, std::clamp (w, 0.0, 1.0)); }
+    void setFilter (int type, double hz, double reso, double curve)
+    {
+        updI (fType, std::clamp (type, 0, 3)); upd (fHz, std::clamp (hz, 20.0, 18000.0));
+        upd (fRes, std::clamp (reso, 0.0, 1.0)); upd (fCurve, std::clamp (curve, -1.0, 1.0));
+    }
+    void setPitch (double st, double curveSt, double grainSec = 0.07)
+    {
+        upd (pitch, std::clamp (st, -12.0, 12.0)); upd (pCurve, std::clamp (curveSt, -12.0, 12.0));
+        upd (grain, std::clamp (grainSec, 0.01, 0.25));
+    }
+    void setRandom (double amount, int seed) { upd (rnd, std::clamp (amount, 0.0, 1.0)); updI (seedI, seed); }
+    void setFeedback (double f, double toneAmt, double st)
+    {
+        fb = std::clamp (f, 0.0, 1.1);
+        upd (fbTone, std::clamp (toneAmt, -1.0, 1.0));
+        upd (fbPitch, std::clamp (st, -12.0, 12.0));
+    }
+    void setComb (int route, double hz, double feedback, double damp, int taps, int pat, double level)
+    {
+        combRoute = std::clamp (route, 0, 2);
+        upd (combHz, std::clamp (hz, 20.0, 4000.0)); upd (combFb, std::clamp (feedback, 0.0, 0.999));
+        upd (combDamp, std::clamp (damp, 0.0, 1.0)); updI (combN, std::clamp (taps, 1, 16));
+        updI (combPat, std::clamp (pat, 0, 2)); combLvl = std::clamp (level, 0.0, 1.5);
+    }
+    void setCombFollow (bool on) { if (follow != on) { follow = on; dirty = true; } }
+    void noteOn (int n) { note = n; if (follow) dirty = true; }
+    void noteOff (int) {}
+    void setFreeze (bool f) { frozen = f; }
+    void setMix (double m) { mix = std::clamp (m, 0.0, 1.0); }
+
+    // hanan i (0..N-1) suhteellinen paikka 0..1 (ilman satunnaisuutta); testejä ja käyttöliittymää varten
+    double tapSeconds (int i) const { return tp[(size_t) std::clamp (i, 0, kTaps - 1)].dT / fs; }
+    double tapPitch (int i) const { return tp[(size_t) std::clamp (i, 0, kTaps - 1)].st; }
+    double combFrequency() const { return comb[0].frequency(); }
+
+    void process (float& l, float& r)
+    {
+        if (dirty) build();
+        const float in[2] = { l, r };
+        double x[2] = { frozen ? 0.0 : (double) l, frozen ? 0.0 : (double) r };
+
+        // --- kampa sarjassa: tulo kamman läpi ennen rytmiviivettä
+        if (combRoute == 2)
+            for (int c = 0; c < 2; ++c) x[c] = combLvl * comb[c].tick (x[c]) + (1.0 - std::min (1.0, combLvl)) * x[c];
+
+        // --- rytmiviive: hanat
+        double oL = 0, oR = 0, lastL = 0, lastR = 0;
+        for (int k = 0; k < N; ++k)
+        {
+            auto& t = tp[(size_t) k];
+            t.d += smoothK * (t.dT - t.d);
+            double a, b;
+            if (t.ratio == 1.0) { a = buf[0].getf (t.d); b = buf[1].getf (t.d); }
+            else
+            {
+                // rakeinen sävelsiirto suoraan viivelinjasta: neljä raetta neljänneksen välein (sin²-ikkunat, summa 2).
+                // Neljä raetta kahden sijaan vähentää ikkunoinnin aiheuttamaa huojuntaa ja sivukaistoja
+                t.ph += (1.0 - t.ratio) / win; t.ph -= std::floor (t.ph);
+                a = b = 0;
+                for (int q = 0; q < 4; ++q)
+                {
+                    double ph = t.ph + 0.25 * q; ph -= std::floor (ph);
+                    const double sw = std::sin (rv::kPi * ph), wq = 0.5 * sw * sw, dq = t.d + ph * win;
+                    a += buf[0].getf (dq) * wq; b += buf[1].getf (dq) * wq;
+                }
+            }
+            if (k == N - 1) { lastL = a; lastR = b; }
+            if (fType != 0)
+            {
+                double bp, hp;
+                double lo = t.f[0].tick (a, bp, hp); a = fType == 1 ? lo : fType == 2 ? bp * bpGain : hp;
+                lo = t.f[1].tick (b, bp, hp);        b = fType == 1 ? lo : fType == 2 ? bp * bpGain : hp;
+            }
+            oL += t.gl * a; oR += t.gr * b;
+        }
+        oL *= outNorm; oR *= outNorm;
+
+        // --- feedback viimeisestä hanasta: sävy, sävel, vahvistus
+        const double g = frozen ? 1.0 : fb;
+        float w[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            double s = c ? lastR : lastL;
+            if (! frozen)
+            {
+                if (toneOn) { double bp, hp; const double lo = tone[c].tick (s, bp, hp); s = fbTone < 0 ? lo : hp; }
+                if (fbRatio != 1.0) s = fbShift[c].tick ((float) s);
+            }
+            s = g > 0.95 ? g * std::tanh (s) : g * s;
+            w[c] = dl::fbClip ((float) (x[c] + s));
+        }
+        buf[0].push (w[0]); buf[1].push (w[1]);
+
+        // --- kampa rinnakkain: kuiva tulo kamman läpi, summataan märkään
+        if (combRoute == 1)
+        {
+            oL += combLvl * comb[0].tick ( frozen ? 0.0 : in[0]);
+            oR += combLvl * comb[1].tick ( frozen ? 0.0 : in[1]);
+        }
+        float ol = (float) oL, orr = (float) oR;
+        guard.process (ol, orr);
+        l = (float) ((1.0 - mix) * in[0] + mix * ol);
+        r = (float) ((1.0 - mix) * in[1] + mix * orr);
+    }
+
+private:
+    struct Tap { double dT = 4800, d = 4800, gl = 0, gr = 0, ratio = 1, st = 0, ph = 0; Svf f[2]; };
+
+    void upd (double& v, double n) { if (v != n) { v = n; dirty = true; } }
+    void updI (int& v, int n) { if (v != n) { v = n; dirty = true; } }
+
+    void build()
+    {
+        dirty = false;
+        rv::Rng r ((uint32_t) seedI * 7919u + 17u);
+        double pos[kTaps];
+        rytmiKuvio (pattern, N, r, pos);
+        win = grain * fs;
+        double sumG = 0;
+        for (int k = 0; k < kTaps; ++k)
+        {
+            auto& t = tp[(size_t) k];
+            // satunnaisluvut arvotaan aina samassa järjestyksessä: siemen pitää sateen samana
+            const double r1 = r.bi(), r2 = r.bi(), r3 = r.bi(), r4 = r.bi(), r5 = r.bi(), r6 = r.uni();
+            if (k >= N) { t.gl = t.gr = 0; continue; }
+            const double x = N > 1 ? k / (double) (N - 1) : 1.0;
+            double ps = pos[k];
+            if (pattern < 6 && k < N - 1) ps = std::clamp (ps + rnd * 0.5 / N * r1, 0.002, 1.0);
+            t.dT = std::clamp (ps * time * fs, 2.0, maxT * fs);
+            // taso
+            double lv = lvlCurve < 0 ? 1.0 + lvlCurve * 0.93 * x : 1.0 - lvlCurve * 0.93 * (1.0 - x);
+            lv *= 1.0 - 0.85 * rnd * r6;
+            // panorointi
+            double pan = spread * ((k % 2) ? 1.0 : -1.0) * (0.35 + 0.65 * x) + rnd * 0.6 * r2;
+            pan = std::clamp (pan, -1.0, 1.0);
+            t.gl = lv * std::sqrt (0.5 * (1.0 - pan)); t.gr = lv * std::sqrt (0.5 * (1.0 + pan));
+            sumG += lv;
+            // suodin
+            const double oct = fCurve * 3.0 * (2.0 * x - 1.0) + rnd * 1.5 * r3;
+            const double fc = std::clamp (fHz * std::pow (2.0, oct), 25.0, 0.45 * fs);
+            const double q = 0.6 + 14.0 * fRes * fRes;
+            for (auto& f : t.f) f.set (fc, q, fs);
+            // sävel
+            t.st = std::clamp (pitch + pCurve * x + rnd * 2.0 * r4 * (std::abs (pitch) + std::abs (pCurve) > 0 ? 1.0 : 0.0), -24.0, 24.0);
+            t.ratio = std::abs (t.st) < 1e-4 ? 1.0 : std::pow (2.0, t.st / 12.0);
+            (void) r5;
+        }
+        bpGain = 1.0 + 1.5 * (1.0 - fRes);   // kaistanpäästö on hiljaisempi: tasataan
+        outNorm = 1.0 / std::sqrt (std::max (1.0, sumG));
+        // feedbackin sävy ja sävel
+        toneOn = std::abs (fbTone) > 0.02;
+        for (auto& t : tone)
+            t.set (fbTone < 0 ? 18000.0 * std::pow (2.0, fbTone * 8.0) : 20.0 * std::pow (2.0, fbTone * 8.5), 0.8, fs);
+        fbRatio = std::abs (fbPitch) < 1e-4 ? 1.0 : std::pow (2.0, fbPitch / 12.0);
+        for (auto& p : fbShift) p.setRatio (fbRatio);
+        // kampa: oikea kanava 5 senttiä alempana (leveys)
+        const double hz = (follow && note >= 0) ? 440.0 * std::pow (2.0, (note - 69) / 12.0) : combHz;
+        comb[0].setPitch (hz); comb[1].setPitch (hz * std::pow (2.0, -5.0 / 1200.0));
+        for (auto& c : comb) { c.setFeedback (combFb); c.setDamp (combDamp); c.setTaps (combN, combPat); }
+    }
+
+    double fs = 48000, maxT = 10, time = 1.0, lvlCurve = -0.4, spread = 0.6, fHz = 2000, fRes = 0.3, fCurve = 0;
+    double pitch = 0, pCurve = 0, grain = 0.07, win = 3360, rnd = 0, fb = 0.3, fbTone = 0, fbPitch = 0, mix = 0.5;
+    double combHz = 110, combFb = 0.9, combDamp = 0.3, combLvl = 1.0;
+    double bpGain = 2, outNorm = 0.3, fbRatio = 1, smoothK = 0.001, fbs[2] {};
+    int N = 8, pattern = 0, fType = 1, seedI = 1, combRoute = 0, combN = 1, combPat = 0, note = -1;
+    bool frozen = false, dirty = true, toneOn = false, follow = false;
+    std::array<Tap, kTaps> tp {};
+    Monikampa comb[2];
+    rv::Delay buf[2];
+    Svf tone[2];
+    rv::PitchShift fbShift[2];
     rv::WetGuard guard;
 };
 

@@ -121,6 +121,15 @@ Alun perin [Kielestä](https://github.com/s2000591/kieli) ja [Kellosta](https://
 | `kfx::materialTables()`, `kfx::modeRatio(materiaali, k)` | 32 moodin suhteet: Kieli (harmoninen), Puu (vapaa sauva), Kello (kirkonkello), Lasi (pyöreä levy). Väliarvot liukuvat logaritmisesti |
 | `kfx::ModalResonator` | **Efekti**: mikä tahansa ääni materiaalin moodien läpi (rummut, plingit, padit). `set(taajuus, materiaali 0..3, decay s, vaimennus, kirkkaus, venytys, moodeja, mix)`, `process(l, r)` |
 | `kfx::StringResonator` | **Efekti**: ääni kahden kielen läpi (oikea hieman ylempänä = leveä kuoro), valinnainen ruoste silmukassa. `prepare(fs, alin Hz)`, `set(taajuus, decay s, vaimennus, detune senttiä, ruoste, mix)`, `process(l, r)` |
+| `kfx::Tulivuori` | **Efekti**, Patching Panda **Etna** -henkinen (4.12.2026): kolme resonanssisuodinta (resonanssi 0,7 → ~400 Q, yläpäässä soi kuin kello), tila liukuen LP → BP → HP → lovi. **Makro** liukuu jopa 8 tallennetun tilan läpi (taajuudet logaritmisesti), **askeltila** hyppää tilasta toiseen säädettävällä liu'ulla, `advance()` askeltaa kellolla. Valmiit tilasarjat `loadBank`: **Laava**, **Vokaalit** (a–e–i–o–u-formantit), **Kellot**, **Sointu** (Am–F–C–G) ja **Kuilu**. Rinnakkain tai sarjassa, drive, stereoleveys (viritysero), MIDI-seuranta (`setFollow`) |
+
+```cpp
+kfx::Tulivuori etna; etna.prepare (fs); etna.loadBank (1);   // Vokaalit
+etna.setMacro (m);            // 0..1: a → e → i → o → u
+etna.setStepMode (false); etna.setGlide (0.05); etna.setDrive (0.3); etna.setSpread (0.4); etna.setMix (1.0);
+kfx::Tulivuori::Tila t = etna.state (0); t.hz[1] = 1300; etna.setState (0, t);   // omat tilat, setStates(n)
+etna.process (l, r);
+```
 
 ## PLL-palikat (`pll/`, nimiavaruus `pll`)
 
@@ -565,6 +574,34 @@ Muisti: Luotain 2 × aika × 8 linjaa (10 s → ~30 Mt), muut muutamia megatavuj
 | `kfx::Aikakone` | OAM **Time Machine** / **Tap-O-Matic** | 8 hanaa + kuiva "hana 0": jokaisella taso ja **balanssi**. **Spread** kasaa hanat nykyhetkeen tai pisimmän ajan päähän. Feedback kaikista hanoista tai vain hanasta 8, ~100 % = **sound on sound**, yli = vahvistinmainen kaaos ja **blur**. HP/LP yhteisellä resonanssilla **feedbackissa** (1. kierros puhdas) tai **tulossa**. Ajan muutos siirtää hanoja ristiinhäivyttäen (~200 ms), ei taivuta säveltä |
 | `kfx::Ilmakeha` | Noise Engineering **Electus Versio** | "Ei aivan kaiku, ei aivan delay": 16 linjaa. **Dense** 0 = selkeät kaiut (kaksi tasoa), 1 = linjat hajaantuvat ja diffusoituvat kaiuksi. **Regen**: puoliväliin kesyt hännät, sen yli 100 % (ikuinen), yli 3/4 uusi tulo **duckaa** hännän. **Sävy** = DJ-suodin silmukassa. LFO satunnainen/sini (Index −/+). Tilat **LIM** (rajoitin), **DST** (epäsymmetrinen leikkuri), **SHM** (oktaavi ylös silmukkaan). Rakenne **L** (rinnakkaiset kammat), **C** (Householder, kaikumainen), **R** (ketju kanavalta toiselle). Tahdistukseen `sizeRatio(i)`: 2/1 … 1/2 |
 
+### Sadekone ja sen palat (4.12.2026)
+
+| Luokka | Esikuva / idea | Mitä tekee |
+|---|---|---|
+| `kfx::Sadekone` | Intellijel/Cylonix **Rainmaker** (yksinkertaistettu) | 16 hanan stereo-rytmiviive ja kampa-resonaattori. Esikuvassa jokainen hana säädetään erikseen, tässä **kaarilla**: kuvio antaa hanojen paikat, ja taso, panorointi, suotimen taajuus (±3 okt) ja sävel liukuvat ensimmäisestä hanasta viimeiseen. Jokaisella hanalla oma resonoiva SVF (LP/BP/HP) ja rakeinen sävelsiirto suoraan viivelinjasta (4 raetta). **Satunnaisuus + siemen** heittää jokaista hanaa toistettavasti. Feedback viimeisestä hanasta: DJ-sävy ja sävelsiirto (spiraali). Kampa **rinnakkain** tai **sarjassa** ennen viivettä, sävel MIDIstä. Jäädytys |
+| `kfx::Monikampa` | Rainmakerin kampaosa | Kampa-resonaattori, jonka silmukasta luetaan 1–16 hanaa: **Tasainen**, **Fibonacci** tai **Karplus** (vain pisin hana = puhdas kieli). Vaimennus ja pehmeä epälineaarisuus silmukassa, tulo pienenee feedbackin kasvaessa (taso pysyy). Viritys alle 15 senttiä 55–880 Hz |
+| `kfx::rytmiKuvio` | Rainmakerin groove-kuviot | n ≤ 16 iskun paikat 0..1: Tasainen, Kiihtyvä, Hidastuva, Swing, Fibonacci, 3-3-2, Satunnainen, Pisarat (ryppäitä). Sopii mihin tahansa monihanaiseen tai rytmiseen (esim. Pum). `rytmiKuvioNimi(k)` |
+
+```cpp
+kfx::Sadekone rain; rain.prepare (fs, 10.0);
+rain.setTime (2.0); rain.setTaps (12); rain.setPattern (1);           // kiihtyvä
+rain.setLevels (-0.4); rain.setSpread (0.7);
+rain.setFilter (2, 1500, 0.6, 0.7);                                   // BP, kaari tummasta kirkkaaseen
+rain.setPitch (0, 12, 0.07);                                           // arpeggio oktaavin ylös
+rain.setRandom (0.2, 7); rain.setFeedback (0.5, -0.2, 0);
+rain.setComb (1, 110, 0.95, 0.3, 4, 1, 0.8); rain.setCombFollow (true); // kampa rinnakkain, sävel MIDIstä
+rain.setMix (0.5); rain.process (l, r);
+
+kfx::Monikampa comb; comb.prepare (fs); comb.setPitch (220); comb.setFeedback (0.97); comb.setDamp (0.3); comb.setTaps (6, 1);
+double y = comb.tick (x);
+
+double pos[16]; kfx::rv::Rng rng (seed); kfx::rytmiKuvio (7, 10, rng, pos);   // 10 pisaraa
+```
+
+Testi `tests/sadekone_test.cpp` (myös Tulivuori). Kuorma 48 kHz: Sadekone 16 hanaa + sävel + kampa ~6–10 %
+(sävelsiirto on raskain osa, ilman sitä selvästi kevyempi), Tulivuori ~0,5 %. Rakeinen sävelsiirto tekee ikkunan
+tahdissa pienet sivukaistat (kuten esikuvassakin), pitkä Rae pehmentää.
+
 Esikuvista on käytetty vain julkisia kuvauksia (manuaalit, tuotesivut). Tap-O-Maticin lähdekoodi on CC BY-NC-SA, eikä
 sitä ole kopioitu. Electuksen L/C/R-asentojen tarkkaa toimintaa ei ole julkisesti kuvattu, joten ne ovat oma tulkinta.
 
@@ -823,6 +860,10 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 4.12.2026
+- `Delays.h`: Sadekone (Rainmaker-henkinen), siitä irrotetut `Monikampa` ja `rytmiKuvio`.
+- `Resonators.h`: Tulivuori (Etna-henkinen resonaattori, makro tilojen läpi).
 
 ## Muutokset 3.12.2026
 - `Saturate.h`: saturaatio, mallit NAUHA (Jiles–Atherton), PUTKI, MUUNTAJA ja KONSOLI.
