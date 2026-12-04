@@ -522,6 +522,35 @@ Mitattu suoritinkuorma (`tests/reverbs_test.cpp`, 48 kHz, yksi ydin): Toisaalla,
 Viritetty ja Valo 1,5–2 %, Parvikaiku ~10 % (512 iskua kanavaa kohti; pitkä 60 s:n tekstuuri ~15 %, koska
 lukeminen hyppii isossa puskurissa).
 
+## Pedaalikaiut (`Pedaalikaiut.h`, nimiavaruus `kfx`, 4.12.2026)
+
+Tunnettujen kaikupedaalien ideoita, joita Reverbs.h:ssa ei vielä ollut. Omia toteutuksia julkisten kuvausten pohjalta.
+Kaikilla yhteinen runko `kfx::pk::Hanta` (tulon diffuusio + `rv::Fdn8`). Kaiku-pluginissa nimillä alla.
+
+| Luokka | Esikuva | Mitä tekee |
+|---|---|---|
+| `kfx::Turpoama` | Strymon BigSky **Swell** | Jokainen uusi isku käynnistää turpoamisen: kaiku (ja halutessa kuiva märän mukana) nousee nollasta ajassa Nousu. Laukeaa kerran iskua kohti, nollautuu hiljaisuudessa |
+| `kfx::Kukinta` | BigSky **Bloom** | Kaiun häntä pitkään diffuusiin silmukkaan (80–900 ms + 3 allpassia + sävy), joka kierrättää sitä kanavalta toiselle. Kukinta-verho tuo silmukan esiin soiton jälkeen. Kierrosvahvistus < 0,95: täysikin feedback kukkii pitkään mutta vaimenee |
+| `kfx::Kuorokaiku` | BigSky **Chorale** | Häntä laulaa vokaaliformanttien kautta (`Tulivuori`, Vokaalit). Vokaali, liike (LFO), dynaaminen (soiton voimakkuus vaihtaa vokaalia), korkeus (mies → lapsikuoro) |
+| `kfx::Epalineaarinen` | AMS RMX16 **Nonlin** / BigSky **Nonlinear** | 16–96 hanan purske muotoillulla verholla: **Portti** (80-luvun rumpukaiku), **Takaperin**, **Laskeva**, **Suhahdus**. Portin jälkeen alle −50 dB |
+| `kfx::Katedraali` | Meris Mercury7 **Cathedra** | Häntä kulkee sävelsiirron kautta takaisin kaikuun: jokainen kierros liukuu vektorin verran (pienet = laulava liukuma, isot = portaat). Tasonsäädin pitää silmukan vakaana. Ajelehtiminen huojuttaa vektoria |
+| `kfx::TummaTahti` | Old Blood Noise **Dark Star** | Kaksi sävelsiirtoa kaiun eteen, iso pad-kaiku, murskain (näytetaajuus /1…/40, 15 → 4 bittiä), yhden nupin LP/HP-suodin ja pehmeä nousu |
+| `kfx::Murska` | Eventide **MangledVerb** | Kaiku säröön, särö kaiun sisällä (häntä paisuu ja puristuu) tai molemmat. Sävy ja portti |
+
+```cpp
+#include "Pedaalikaiut.h"
+kfx::Turpoama sw;  sw.prepare (fs); sw.set (0.6, 3.5, 0.6, 0.3); sw.setSwell (0.9, 0.6, 1.0); sw.setMix (1.0);
+kfx::Kukinta bl;   bl.prepare (fs); bl.set (0.7, 4.0, 0.55, 0.4); bl.setBloom (0.6, 0.75, 2.0);
+kfx::Kuorokaiku ch; ch.prepare (fs); ch.set (0.8, 6.0, 0.6, 0.3); ch.setChoir (0.2, 0.7, 0.12, 0.9, 0, 0.3);
+kfx::Epalineaarinen nl; nl.prepare (fs); nl.setShape (0); nl.set (0.28, 0.8, 0.7, 0.7, 0.8);
+kfx::Katedraali ca; ca.prepare (fs); ca.set (0.85, 8.0, 0.55, 0.3); ca.setVector (0.35, 0.8, 0.4);
+kfx::TummaTahti ds; ds.prepare (fs); ds.set (0.9, 9.0, 0.4); ds.setPitch (-12, 7); ds.setDark (0.45, -0.35, 0.5);
+kfx::Murska mv;    mv.prepare (fs); mv.set (0.6, 3.0, 0.3); mv.setMangle (0.75, 2, 0.55, 0.0);
+// kaikilla: setMix (0..1), process (l, r); jäädytys (setFreeze) kaikilla paitsi Epälineaarisella ja Kuorokaiulla
+```
+
+Testi `tests/pedaalikaiut_test.cpp`. Kuorma 48 kHz: 1,2–2,5 %, Epälineaarinen 96 hanalla ~4 %.
+
 ## Delayt (`Delays.h`, nimiavaruus `kfx`)
 
 Kaksitoista delayta. **Luotain** on Qu-Bit Nautiluksen manuaalin pohjalta tehty oma toteutus, ei emulaatio.
@@ -862,6 +891,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 4.12.2026
+- `Pedaalikaiut.h`: Turpoama, Kukinta, Kuorokaiku, Epälineaarinen, Katedraali, Tumma tähti ja Murska.
 - `Delays.h`: Sadekone (Rainmaker-henkinen), siitä irrotetut `Monikampa` ja `rytmiKuvio`.
 - `Resonators.h`: Tulivuori (Etna-henkinen resonaattori, makro tilojen läpi).
 
@@ -1189,6 +1219,20 @@ Kuivat vertailut: kaiuille `rv00`/`rv01`, delayille `dl00`–`dl02` (sama rumpuk
 | `tv02_tulivuori_laava.mp3` | Rumpukomppi, Laava-pankki: makro nousee 0 → 1, drive 0,6 |
 | `tv03_tulivuori_kellot.mp3` | Klikit, Kellot-pankki askeltilassa: jokainen isku siirtää seuraavaan tilaan (`advance()`) |
 | `tv04_tulivuori_sointu.mp3` | Kohinapulssit, Sointu-pankki: Am–F–C–G liukuen |
+
+### Pedaalikaiut (`demos/render_pedaalikaiut.cpp`)
+
+| Tiedosto | Mitä |
+|---|---|
+| `pk01_turpoama_soinnut.mp3` | Soinnut 2 s välein, nousu 0,9 s, kuiva turpoaa märän mukana (täysin märkä) |
+| `pk02_kukinta_melodia.mp3` | Näppäilymelodia, silmukka 0,6, feedback 0,75, kukinta 2 s |
+| `pk03_kuorokaiku_soinnut.mp3` | Soinnut, vokaali liikkuu hitaasti, dynaaminen 0,3 |
+| `pk04_epalineaarinen_portti_rummut.mp3` | Rumpukomppi, portti 280 ms |
+| `pk05_epalineaarinen_takaperin_melodia.mp3` | Melodia, takaperin 450 ms |
+| `pk06_katedraali_liukuva_soinnut.mp3` | Soinnut, vektori +0,35 st, ajelehtiminen 0,4: hitaasti nouseva häntä |
+| `pk07_katedraali_portaat_melodia.mp3` | Melodia, vektori −5 st: häntä laskeutuu kvartteina |
+| `pk08_tumma_tahti_drooni.mp3` | Saha-drooni, sävelet −12 ja +7, murska 0,45, suodin tummalle, pehmeä |
+| `pk09_murska_rummut.mp3` | Rumpukomppi, drive 0,75, särö sekä silmukassa että jälkeen |
 
 ## Rakentaminen
 
