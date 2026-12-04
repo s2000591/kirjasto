@@ -52,6 +52,7 @@ public:
         double velWire = 0.4;     // velocityn vaikutus maton tasoon (oma verho)
         double wireDamp = 0.0;    // 0..1: maton häntä tummenee vaimetessaan (alipäästö 16 kHz -> jopa 700 Hz). Mitattu: oikeiden
                                   // virvelien painopiste laskee tai pysyy hännässä; ilman tätä häntä kirkastuu, kun runko sammuu.
+        double wireDampLo = 700.0; // WIRE DAMP: alipäästön alaraja hännän lopussa (Hz). 700 = alkuperäinen, 1500 = kirkkaampi häntä (kokeilu 12/2026)
         double tone2 = 0.0;       // 0..1: TR-808:n toinen sointi (1,97 × perussävel, vaimenee ~3× nopeammin). 808:n TONE-säädin
                                   // ristihäivyttää: 0 = vain perussävel, 1 = ylempi sointi ~10 dB perussävelen yläpuolella
         double holdMs = 0.0;      // 0..80 ms: runko ja matto pysyvät täydellä tasolla ennen vaimenemista (tiivis, kompressoitu
@@ -174,7 +175,7 @@ public:
         double wM = svf (wf, wsM, nM, p.wireTone), wS = svf (wf, wsS, nS, p.wireTone);
         if (damp > 0.0)
         {
-            if ((t & 15) == 0) dA = 1.0 - std::exp (-2.0 * kPi * std::min (0.45 * fs, 16000.0 * std::pow (700.0 / 16000.0, damp * (1.0 - std::sqrt (wireE)))) / fs);
+            if ((t & 15) == 0) dA = 1.0 - std::exp (-2.0 * kPi * std::min (0.45 * fs, 16000.0 * std::pow (std::clamp (p.wireDampLo, 200.0, 8000.0) / 16000.0, damp * (1.0 - std::sqrt (wireE)))) / fs);
             dM += dA * (wM - dM); dM2 += dA * (dM - dM2); wM = dM2; dS += dA * (wS - dS); dS2 += dA * (dS - dS2); wS = dS2;   // 12 dB / okt
         }
         const double wg = p.wire * wEnv * 0.9;
