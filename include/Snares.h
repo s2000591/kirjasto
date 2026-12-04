@@ -52,6 +52,8 @@ public:
         double velWire = 0.4;     // velocityn vaikutus maton tasoon (oma verho)
         double wireDamp = 0.0;    // 0..1: maton häntä tummenee vaimetessaan (alipäästö 16 kHz -> jopa 700 Hz). Mitattu: oikeiden
                                   // virvelien painopiste laskee tai pysyy hännässä; ilman tätä häntä kirkastuu, kun runko sammuu.
+        double tone2 = 0.0;       // 0..1: TR-808:n toinen sointi (1,97 × perussävel, vaimenee ~3× nopeammin). 808:n TONE-säädin
+                                  // ristihäivyttää: 0 = vain perussävel, 1 = ylempi sointi ~10 dB perussävelen yläpuolella
         double holdMs = 0.0;      // 0..80 ms: runko ja matto pysyvät täydellä tasolla ennen vaimenemista (tiivis, kompressoitu
                                   // virveli: iskun osuus koko energiasta pienenee)
     };
@@ -78,6 +80,12 @@ public:
             m[k].r = std::exp (-6.9078 / (ms * 0.001 * fs));
             m[k].ph = k == 0 ? 0.0 : rng.uni();   // perusmoodi alkaa nollasta: napakka ja toistuva isku
             m[k].e = 1.0;
+        }
+        {   // 808:n toinen sointi (mitattu: 172 ja 339 Hz, ylempi -20 dB:iin 12-22 ms, alempi 64 ms)
+            const double t2 = std::clamp (p.tone2, 0.0, 1.0);
+            m[0].a *= 1.0 - 0.65 * t2;
+            m2.f = f0 * 1.97; m2.a = 1.5 * t2; m2.ph = 0.0; m2.e = 1.0;
+            m2.r = std::exp (-6.9078 / (std::max (5.0, p.bodyMs) * 0.33 * 0.001 * fs));
         }
         // kanttilyönti: kolme korkeaa epäharmonista osasäveltä + napsahdus
         static const double rimHz[3] = { 430.0, 1140.0, 1790.0 };
@@ -134,6 +142,12 @@ public:
             if (k == 0) fundPhase = o.ph;
         }
         body *= velBody;
+        if (m2.a > 0.0)
+        {
+            m2.ph += m2.f * (1.0 + 0.3 * (pm - 1.0)) / fs; if (m2.ph >= 1.0) m2.ph -= std::floor (m2.ph);
+            body += m2.a * m2.e * std::sin (2.0 * kPi * m2.ph); bodyEnv += m2.a * m2.e;
+            if (t >= holdN) m2.e *= m2.r;
+        }
         double rim = 0.0, rimEnv = 0.0;
         if (p.rim > 0)
             for (auto& o : rm)
@@ -207,6 +221,7 @@ private:
     int holdN = 0, wireHold = 0; double damp = 0, dA = 1, dM = 0, dS = 0, dM2 = 0, dS2 = 0;
     static constexpr double kOut = 0.5;
     struct Osc { double f = 0, a = 0, r = 0, ph = 0, e = 0; };
+    Osc m2;   // 808:n toinen sointi
     struct SvfC { double a1 = 0, a2 = 0, a3 = 0, k = 1; };
     struct SvfS { double s1 = 0, s2 = 0; };
     void setSvf (SvfC& c, double hz, double qv)

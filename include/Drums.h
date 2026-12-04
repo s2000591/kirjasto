@@ -432,8 +432,9 @@ public:
         };
         // --- 1a. moodit: log-tasainen jakauma 250 Hz .. ROM-taajuuden puolikas. Kompleksinen kierto näytteittäin,
         //     hidas taajuusjitter päivitetään 64 näytteen välein (symbaalin "kiehunta")
-        const int M = sh.modes > 0 ? std::clamp (sh.modes, 8, 4000) : P.modes;
-        const double mNorm = std::sqrt (320.0 / M) * 0.25;
+        const bool is808 = sh.wave == 4;   // TR-808: kuusi kanttiaaltoa ja kaistanpäästöt (ei moodeja, kohinaa eikä osasäveliä)
+        const int M = is808 ? 0 : sh.modes > 0 ? std::clamp (sh.modes, 8, 4000) : P.modes;
+        const double mNorm = std::sqrt (320.0 / std::max (1, M)) * 0.25;
         for (int k = 0; k < M; ++k)
         {
             // moodien tiheys ~ f^beta (levyssä moodeja on lähes tasaisesti hertseittäin, joten yläpäässä on
@@ -508,7 +509,7 @@ public:
         //     (3,8–7,5 kHz:n ryppäät), jotka antavat sille tunnistettavan metallisen sävelen. Taajuudet, tasot ja
         //     vaimenemiserot on mitattu oikeasta 909:stä (ROM-taajuudella 31,57 kHz); satunnaismoodit täyttävät loput.
         {
-            const double lvl = sh.partials >= 0 ? std::clamp (sh.partials, 0.0, 2.0) : P.partials;
+            const double lvl = is808 ? 0.0 : sh.partials >= 0 ? std::clamp (sh.partials, 0.0, 2.0) : P.partials;
             int count = 0; const Partial* tab = fixedPartials (sh.type, count);
             const double baseRate = 60.0 / dec;          // ytimen vaimeneminen dB/s
             for (int k = 0; k < count && lvl > 0; ++k)
@@ -538,7 +539,7 @@ public:
             }
         }
         // --- 1b. kohina kolmasosaoktaaveittain profiilin mukaan (pesu, rakeisuus)
-        if (metal < 1.0)
+        if (metal < 1.0 && ! is808)
         {
             std::vector<double> w ((size_t) n);
             for (auto& v : w) v = rng.bi();
@@ -575,6 +576,64 @@ public:
                 const double r = std::exp (-6.9078 / (dec * 1.4 * rate));
                 double a = bell * 0.12 / (1 + j), ph = rng.uni() * 2 * kPi;
                 for (int i = 0; i < n; ++i) { x[(size_t) i] += a * std::sin (ph); ph += 2 * kPi * f / rate; a *= r; }
+            }
+        }
+        // --- 1e. TR-808 (WAVE = 808): kuusi suorakaideoskillaattoria (nimelliset 205,3 / 304,4 / 369,6 / 522,7 / 540 / 800 Hz;
+        //     Schmitt-liipaisimen pulssisuhde ei ole 50 %, joten mukana on myös parillisia yläsäveliä: mitattu oikeasta
+        //     808:sta, esim. 8 × 824 Hz). Summa kulkee kaistanpäästöjen läpi: hatit ~7 kHz + jyrkkä ylipäästö, symbaali
+        //     lisäksi ~3,4 kHz:n kaista, joka soi pitkään (mitattu: 2,5-6 kHz -20 dB:iin jopa 2 s, 6-10 kHz 0,2-0,6 s).
+        //     TONE siirtää oskillaattoreita oktaaveina, TILT painottaa symbaalin kaistoja (+ = yläkaista), SHIMMER = huojunta.
+        if (is808)
+        {
+            static const double f6[6] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
+            std::vector<double> src ((size_t) n, 0.0);
+            const double tune = std::pow (2.0, sh.tone);
+            for (int o = 0; o < 6; ++o)
+            {
+                const double f0 = f6[o] * tune * (1.0 + 0.004 * rng.bi());
+                const double duty = 0.36 + 0.1 * rng.uni(), ph0 = rng.uni();
+                const double jit = f0 * 0.002 * shim;
+                // yläsävelet kompleksisella kierrolla perusvärähtelijän vaiheesta (kaistarajoitettu ROMin Nyquistiin)
+                double ph = ph0, drift = 0, driftT = 0;
+                const int H = std::min (160, (int) (nyq / f0));
+                std::vector<double> ha ((size_t) H + 1, 0.0);
+                for (int h = 1; h <= H; ++h) ha[(size_t) h] = std::sin (kPi * h * duty) / h;
+                for (int i = 0; i < n; ++i)
+                {
+                    if ((i & 63) == 0) { if (rng.uni() < 0.3) driftT = rng.bi() * jit; drift += 0.5 * (driftT - drift); }
+                    ph += (f0 + drift) / rate; if (ph >= 1.0) ph -= 1.0;
+                    const double cr = std::cos (2.0 * kPi * ph), ci = std::sin (2.0 * kPi * ph);
+                    double hr = cr, hi = ci, y = 0;
+                    for (int h = 1; h <= H; ++h)
+                    {
+                        y += ha[(size_t) h] * hr;
+                        const double t2 = hr * cr - hi * ci; hi = hr * ci + hi * cr; hr = t2;
+                    }
+                    src[(size_t) i] += y;
+                }
+            }
+            struct Bq { double b0, b1, b2, a1, a2, z1 = 0, z2 = 0;
+                        double tick (double v) { const double y = b0 * v + z1; z1 = b1 * v - a1 * y + z2; z2 = b2 * v - a2 * y; return y; } };
+            auto bp = [&] (double hz, double q) { const double w = 2.0 * kPi * std::min (hz, 0.45 * rate) / rate, al = std::sin (w) / (2.0 * q), a0 = 1.0 + al;
+                                                  return Bq { al / a0, 0.0, -al / a0, -2.0 * std::cos (w) / a0, (1.0 - al) / a0 }; };
+            auto hpf = [&] (double hz, double q) { const double w = 2.0 * kPi * std::min (hz, 0.45 * rate) / rate, al = std::sin (w) / (2.0 * q), a0 = 1.0 + al, c = std::cos (w);
+                                                   return Bq { (1.0 + c) / (2.0 * a0), -(1.0 + c) / a0, (1.0 + c) / (2.0 * a0), -2.0 * c / a0, (1.0 - al) / a0 }; };
+            const bool cym = sh.type >= tCrash;
+            const double bal = std::clamp (sh.tilt / 6.0, -1.0, 1.0);          // symbaalin TONE: - = alakaista, + = yläkaista
+            Bq hi1 = bp (10000.0 * tune, 0.5), hi2 = hpf (cym ? 5200.0 * tune : 6200.0 * tune, 2.2), hi3 = hpf (6000.0 * tune, 1.2);
+            Bq lo1 = bp (3440.0 * tune, 1.6), lo2 = hpf (2000.0 * tune, 0.8);
+            const double rLo = std::exp (-6.9078 / (dec * rate)), rHiF = std::exp (-6.9078 / (0.22 * dec * rate)), rHiS = std::exp (-6.9078 / (0.75 * dec * rate));
+            const double rHat = std::exp (-6.9078 / (dec * rate));
+            double eLo = 1, eF = 1, eS = 1, eH = 1;
+            const double gLo = cym ? 0.9 * (1.0 - 0.6 * bal) : 0.0, gHi = cym ? 1.7 * (1.0 + 0.8 * bal) : 1.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double v = src[(size_t) i];
+                const double h = hi3.tick (hi2.tick (hi1.tick (v)));
+                double y;
+                if (cym) { y = gHi * h * (0.65 * eF + 0.35 * eS) + gLo * lo2.tick (lo1.tick (v)) * eLo; eLo *= rLo; eF *= rHiF; eS *= rHiS; }
+                else { y = h * eH; eH *= rHat; }
+                x[(size_t) i] += 0.25 * y;
             }
         }
         // --- isku: kapulan napsahdus (1,5 ms kohinaa) ja matala-keskialueen jysähdys (kaista ~300 Hz – 2 kHz,

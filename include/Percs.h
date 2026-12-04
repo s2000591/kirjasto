@@ -100,13 +100,20 @@ public:
             // ovat perussävelvoittoisia), SPREAD venyttää kanttiaaltojen suhdetta (0 = 1,48).
             const double fa = f0, fb = f0 * (800.0 / 540.0) * (1.0 + 0.4 * std::clamp (p.spread, -0.5, 0.5));
             const double bpf = f0 * (2640.0 / 540.0) * std::exp2 (2.5 * tone);
+            // DAMP yli 0,3 (oletus) = oikean TR-808:n verho ja pulssisuhde (mitattu 4.12.2026): isku putoaa nopeasti
+            // (-17 dB 40 ms:ssa) ja häntä soi pitkään (-37 dB 300 ms), lisäksi parilliset yläsävelet (2 × 558 Hz -13 dB).
+            const double ts = std::clamp ((p.damp - 0.3) / 0.7, 0.0, 1.0);
             for (int osc = 0; osc < 2 && nm < kMax; ++osc)
-                for (int h = 1; h <= 15 && nm < kMax; h += 2)
+                for (int h = 1; h <= 15 && nm < kMax; ++h)
                 {
+                    const bool even = (h & 1) == 0;
+                    if (even && (ts <= 0.0 || h > 6)) continue;
                     const double f = (osc ? fb : fa) * h;
                     if (f > 0.45 * fs) break;
                     const double bp = 1.0 / (1.0 + std::pow ((f / bpf - bpf / f) * 1.6, 2.0));
-                    addMode (f, bp / h, dec * (1.0 - 0.3 * (h > 3)), osc ? 0.3 : -0.3);
+                    const double a = (even ? 0.6 * ts : 1.0) * bp / h, dk = dec * (1.0 - 0.3 * (h > 3));
+                    addMode (f, a * (1.0 - 0.8 * ts), dk, osc ? 0.3 : -0.3);
+                    if (ts > 0.0 && nm < kMax) addMode (f, a * 0.8 * ts, dk * 0.09, osc ? 0.3 : -0.3);
                 }
             cowbell = true;
         }
@@ -117,7 +124,7 @@ public:
             cowbell = false;
             const double st = 1.0 + 0.7 * std::clamp (p.spread, -0.5, 0.5);
             const double pos = 0.02 + 0.48 * std::clamp (p.strike, 0.0, 1.0);
-            for (int k = 0; k < kMax && nm < kMax; ++k)
+            for (int k = 0; k < 16 && nm < kMax; ++k)   // 16 moodia (kMax kasvoi 32:een cowbellin kaksivaiheisen verhon takia)
             {
                 const double r = std::pow (kfx::modeRatio (p.material, k), st);
                 const double f = f0 * r;
@@ -245,7 +252,7 @@ public:
     }
 
 private:
-    static constexpr int kMax = 16;
+    static constexpr int kMax = 32;
     static constexpr double kOut = 0.7;
     struct Mode { double f = 0, a = 0, r = 0, pan = 0, zr = 0, zi = 0, pend = 0, e = 0; };
     struct SvfC { double a1 = 0, a2 = 0, a3 = 0, k = 1; };
