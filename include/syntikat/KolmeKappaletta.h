@@ -88,11 +88,16 @@ private:
             const double fb = f0 * std::pow (2.0, owner->bend / 12.0);
             const double ratio[3] = { 1.0, p.r2, p.r3 };
             const double d01 = sim.dist (0, 1), d12 = sim.dist (1, 2), d20 = sim.dist (2, 0);
-            // FM: jokaista moduloivat kaksi muuta, indeksi kasvaa lähestyessä
-            auto idx = [&] (double d) { return p.fm * 2.5 / std::max (0.15, d); };
-            const double m0 = idx (d01) * y[1] + idx (d20) * y[2];
-            const double m1 = idx (d01) * y[0] + idx (d12) * y[2];
-            const double m2 = idx (d12) * y[1] + idx (d20) * y[0];
+            // FM: jokaista moduloivat kaksi muuta, indeksi kasvaa lähestyessä (pehmeä käyrä, ei äärettömyyteen).
+            // Modulaattori on kappaleen puhdas sini; KAAOS sekoittaa mukaan sen moduloidun lähdön (ristikkäinen
+            // takaisinkytkentä). Pelkkä takaisinkytkentä hajosi kohinaksi jo FM 0,5:n yläpuolella (4.12.2026).
+            auto idx = [&] (double d) { return p.fm * 2.0 / (0.3 + d); };
+            const double fbMix = 0.6 * p.chaos * p.chaos;
+            double src[3];
+            for (int k = 0; k < 3; ++k) src[k] = (1.0 - fbMix) * std::sin (2 * kPi * ph[(size_t) k]) + fbMix * y[(size_t) k];
+            const double m0 = idx (d01) * src[1] + idx (d20) * src[2];
+            const double m1 = idx (d01) * src[0] + idx (d12) * src[2];
+            const double m2 = idx (d12) * src[1] + idx (d20) * src[0];
             const double mod[3] = { m0, m1, m2 };
             double sl = 0, sr = 0;
             for (int k = 0; k < 3; ++k)
