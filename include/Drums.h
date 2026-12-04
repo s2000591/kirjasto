@@ -432,7 +432,7 @@ public:
         };
         // --- 1a. moodit: log-tasainen jakauma 250 Hz .. ROM-taajuuden puolikas. Kompleksinen kierto näytteittäin,
         //     hidas taajuusjitter päivitetään 64 näytteen välein (symbaalin "kiehunta")
-        const bool is808 = sh.wave == 4;   // TR-808: kuusi kanttiaaltoa ja kaistanpäästöt (ei moodeja, kohinaa eikä osasäveliä)
+        const bool is808 = sh.wave == 4 || sh.wave == 5;   // 5 = DR-110-viritys (sama rakenne, eri oskillaattorit)   // TR-808: kuusi kanttiaaltoa ja kaistanpäästöt (ei moodeja, kohinaa eikä osasäveliä)
         const int M = is808 ? 0 : sh.modes > 0 ? std::clamp (sh.modes, 8, 4000) : P.modes;
         const double mNorm = std::sqrt (320.0 / std::max (1, M)) * 0.25;
         for (int k = 0; k < M; ++k)
@@ -585,7 +585,11 @@ public:
         //     TONE siirtää oskillaattoreita oktaaveina, TILT painottaa symbaalin kaistoja (+ = yläkaista), SHIMMER = huojunta.
         if (is808)
         {
-            static const double f6[6] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
+            static const double f808[6] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
+            // DR-110: mitatut viivat 5571 / 6686 / 7800 Hz (= 5, 6, 7 × 1114,3 Hz), 7101 ja 7183 Hz (= 6 × 1183,5 ja 6 × 1197,2 Hz)
+            // sekä symbaalin 3343 Hz (= 3 × 1114,3). Likiarvo: neljä oskillaattoria, loput kaksi oktaavia alempana hiljaa.
+            static const double f110[6] = { 1114.3, 1183.5, 1197.2, 557.15, 591.7, 598.6 };
+            const double* f6 = sh.wave == 5 ? f110 : f808;
             std::vector<double> src ((size_t) n, 0.0);
             const double tune = std::pow (2.0, sh.tone);
             for (int o = 0; o < 6; ++o)
