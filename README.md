@@ -175,14 +175,14 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 - jokaisella instanssilla on oma komponenttihajonta (siemen `prepare(fs, siemen)`): napojen virityserot ±3 % ja hidas lämpöajelehtiminen
 - `setAnalog(0..1)`: 0 = ideaalinen, 1 = vanha laite (VCS3 ajelehtii tarkoituksella muita enemmän)
 - pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
-- 2x ylinäytteistys puolikaistasuotimella (estokaista vähintään 78 dB 28 kHz:stä ylöspäin), viive `latency()` = 31 näytettä (ennen 5.12.2026: 15)
+- 2x ylinäytteistys puolikaistasuotimella (estokaista vähintään 78 dB 28 kHz:stä ylöspäin), viive `latency()` = 31 näytettä (ennen 5.12.2026: 15). VCS3 ja Polivoks ovat oletuksena 4x (viive 37); `setOversampling(4)` tai `ClassicFilter::setHq(true)` kytkee 4x:n muillekin (kuorma noin kaksinkertainen). Z-plane on 2x (ennen peruskellossa, viive 0)
 
 **Audio-FM:** `process(x, fmOkt)` moduloi cutoffia oktaaveina näyte kerrallaan, eli ääninopeuksinen
 cutoff-FM toimii kaikissa.
 
 Mitattu (testi `tests/classics_test.cpp`): itseoskillointi osuu cutofflin 1000 Hz:ssä Moog 1000,
 MS-20 1000, IR3109 962, MRG LPF/a 1000, Polivoks 998, Steiner-Parker 984, VCS3 998 ja Wasp 980 Hz, ja 8 kHz:n
-cutoffilla IR3109, Wasp, Steiner-Parker, VCS3 ja MRG LPF/a soivat 4 %:n sisällä. Suoritinkuorma on 0,2–2,7 %
+cutoffilla IR3109, Wasp, Steiner-Parker, VCS3 ja MRG LPF/a soivat 4 %:n sisällä. Suoritinkuorma on 0,3–4,0 %
 instanssia kohti (48 kHz). Suodinten läpikäynti 5.12.2026 (mittaukset ennen ja jälkeen): `docs/suotimien-parannus.md`.
 
 ## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)

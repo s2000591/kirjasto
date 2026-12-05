@@ -114,25 +114,47 @@ class ClassicBase
 public:
     void prepare (double sampleRate, uint32_t seed = 1)
     {
-        fs = sampleRate; fs2 = 2.0 * sampleRate;
+        fs = sampleRate; fs2 = osf * sampleRate;
         an.init (seed);
         self().coreReset();
-        up.reset(); dn.reset(); dc.prepare (fs);
+        up.reset(); dn.reset(); up4.reset(); dn4.reset(); hold4 = 0; dc.prepare (fs);
     }
-    void reset() { self().coreReset(); up.reset(); dn.reset(); }
+    void reset() { self().coreReset(); up.reset(); dn.reset(); up4.reset(); dn4.reset(); hold4 = 0; }
+    // Ylinäytteistys: 2 (oletus useimmilla) tai 4. Neljä on tarkoitettu suotimille, joiden epälineaarisuus on jyrkkä
+    // (VCS3 ja Polivoks käyttävät sitä oletuksena), tai laatutilaksi: ytimen kuorma kaksinkertaistuu.
+    // Kutsu ennen prepare()-kutsua tai sen jälkeen; tila nollataan.
+    void setOversampling (int factor)
+    {
+        const int f = factor >= 4 ? 4 : 2;
+        if (f == osf) return;
+        osf = f; fs2 = osf * fs; reset();
+    }
+    int oversampling() const { return osf; }
     void setCutoff (double hz) { cutoff = hz; }
     void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
     void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
     void setMode (int m) { mode = m; }
     void setAnalog (double a) { an.setAmount (a); }
-    static constexpr int latency() { return Oversampler2x::latency(); }
+    // viive näytteinä: 31 (2x) tai 37 (4x: toinen aste 5,5 + puolen näytteen tasaus)
+    int latency() const { return Oversampler2x::latency() + (osf == 4 ? (OversamplerStage2::latency() + 1) / 2 : 0); }
 
     float process (float x, double fmOct = 0.0)
     {
         double a, b;
         up.upsample (x, a, b);
-        const double ya = self().tick (a + an.noise(), fmOct);
-        const double yb = self().tick (b + an.noise(), fmOct);
+        if (osf == 2)
+        {
+            const double ya = self().tick (a + an.noise(), fmOct);
+            const double yb = self().tick (b + an.noise(), fmOct);
+            return (float) dc.process (dn.downsample (ya, yb));
+        }
+        double p, q;
+        up4.upsample (a, p, q);
+        const double ra = dn4.downsample (self().tick (p + an.noise(), fmOct), self().tick (q + an.noise(), fmOct));
+        up4.upsample (b, p, q);
+        const double rb = dn4.downsample (self().tick (p + an.noise(), fmOct), self().tick (q + an.noise(), fmOct));
+        // yhden 2x-näytteen lisäviive, jotta kokonaisviive on kokonaisluku peruskellossa
+        const double ya = hold4, yb = ra; hold4 = rb;
         return (float) dc.process (dn.downsample (ya, yb));
     }
 
@@ -141,6 +163,9 @@ protected:
     int mode = 0;
     an::Analog an;
     Oversampler2x up, dn;
+    OversamplerStage2 up4, dn4;
+    double hold4 = 0;
+    int osf = 2;
     DcBlock dc;
     double fcNow (double fmOct, double driftExtra = 1.0)
     {
@@ -436,6 +461,7 @@ private:
 class Polivoks : public ClassicBase<Polivoks>
 {
 public:
+    Polivoks() { osf = 4; }   // nopeusrajoitus on jyrkkä epälineaarisuus silmukassa: 4x oletuksena
     void coreReset() { s1 = s2 = 0; }
     double tick (double x, double fmOct)
     {
@@ -565,6 +591,7 @@ private:
 class Vcs3 : public ClassicBase<Vcs3>
 {
 public:
+    Vcs3() { osf = 4; }       // kyllästyvät diodihaarat: 4x oletuksena
     static constexpr double kRing = 0.72648;   // resonanssin kulmataajuus / asteen kulmataajuus (vaihe -180 astetta)
     static constexpr double kCrit = 22.105;    // itseoskilloinnin raja
     static constexpr int kPasses = 2;           // kaksi kierrosta riittää (kolmas ei muuta tulosta mitattavasti)
@@ -700,19 +727,30 @@ public:
         return c[std::clamp (i, 0, 10)];
     }
 
-    void prepare (double sampleRate, uint32_t = 1) { fs = sampleRate; reset(); ctl = 0; }
-    void reset() { for (auto& b : bq) b.reset(); lp.z = 0; }
+    // Versio 2.1 (5.12.2026): ydin 2x-ylinäytteistettynä kuten muutkin (ennen peruskellossa, jolloin osien välinen
+    // saturaatio ja lähdön pehmeä leikkaus laskostuivat: -31 dB korkealla sahalla). Viive 31 näytettä (ennen 0).
+    void prepare (double sampleRate, uint32_t = 1) { fs = 2.0 * sampleRate; reset(); ctl = 0; }
+    void reset() { for (auto& b : bq) b.reset(); lp.z = 0; osU.reset(); osD.reset(); }
     void setCutoff (double hz) { cutoff = hz; }
     void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
     void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
     void setMode (int c) { cubeIdx = std::clamp (c, 0, numCubes() - 1); }
     void setMorph (double m) { morph = std::clamp (m, 0.0, 1.0); }
     void setAnalog (double) {}
-    static constexpr int latency() { return 0; }
+    static constexpr int latency() { return Oversampler2x::latency(); }
 
     float process (float x, double fmOct = 0.0)
     {
         if (--ctl <= 0 || fmOct != 0.0) { ctl = 16; update (fmOct); }
+        double a, b;
+        osU.upsample (x, a, b);
+        const double ya = tick (a), yb = tick (b);
+        return (float) osD.downsample (ya, yb);
+    }
+
+private:
+    double tick (double x)
+    {
         const double sat = 1.0 + 3.0 * drive;
         double y = x * (1.0 + 2.0 * drive);
         for (int i = 0; i < nActive; ++i)
@@ -721,10 +759,10 @@ public:
             if (drive > 0.0) y = an::tanhF (y * sat * 0.5) / (sat * 0.5);   // osien välinen karheus
         }
         y = lp.lp (y);
-        return (float) (1.2 * an::tanhF (y / 1.2) / (1.0 + drive));
+        return 1.2 * an::tanhF (y / 1.2) / (1.0 + drive);
     }
 
-private:
+    Oversampler2x osU, osD;
     struct Bq
     {
         double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
@@ -856,8 +894,26 @@ public:
             default: return serge.process (x, fmOct);
         }
     }
-    // viive: Z-plane on peruskellossa (0), muut 2x ylinäytteistettyjä
-    int latency() const { return type == cZPlane ? 0 : Oversampler2x::latency(); }
+    // viive näytteinä: 31, paitsi 4x-ylinäytteistetyillä (VCS3 ja Polivoks oletuksena, kaikki laatutilassa) 37
+    int latency() const
+    {
+        switch (type)
+        {
+            case cMoog: return moog.latency(); case cSem: return sem.latency(); case cMs20: return ms20.latency();
+            case cIr3109: return ir.latency(); case cPolivoks: return pol.latency(); case cWasp: return wasp.latency();
+            case cSteiner: return sp.latency(); case cVcs3: return vcs.latency(); case cZPlane: return ZPlane::latency();
+            case cMs20Ota: return ms20o.latency(); case cMrgLpfA: return mrg.latency(); default: return serge.latency();
+        }
+    }
+    // laatutila: kaikki analogimallit 4x-ylinäytteistettyinä (kuorma noin kaksinkertainen). false = oletukset
+    // (2x, paitsi VCS3 ja Polivoks 4x). Z-plane on aina 2x.
+    void setHq (bool hq)
+    {
+        const int f = hq ? 4 : 2;
+        moog.setOversampling (f); sem.setOversampling (f); ms20.setOversampling (f); ir.setOversampling (f);
+        wasp.setOversampling (f); sp.setOversampling (f); serge.setOversampling (f); ms20o.setOversampling (f); mrg.setOversampling (f);
+        pol.setOversampling (4); vcs.setOversampling (4);
+    }
     SergeVcfq& sergeFilter() { return serge; }
 
 private:

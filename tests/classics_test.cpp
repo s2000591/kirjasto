@@ -157,6 +157,20 @@ int main()
             if (i > 200) err = std::max(err, std::abs(y - std::sin(2 * kPi * 1000 * (i - Oversampler2x::latency()) / FS))); }
         check(err < 1e-4, "Oversampler2x: viive tasan latency() näytettä (virhe " + std::to_string(err) + ")");
     }
+    { // 4x-ylinäytteistys: viive on tasan latency() (37) ja 2x-tilassa 31; VCS3 ja Polivoks ovat oletuksena 4x
+        for (int hq = 0; hq < 2; ++hq)
+        {
+            SemSvf f; f.setOversampling(hq ? 4 : 2); f.prepare(FS, 3); f.setAnalog(0.0); f.setCutoff(20000); f.setResonance(0.0); f.setMode(0);
+            double err = 0; const int lat = f.latency();
+            for (int i = 0; i < 6000; ++i) { const float y = f.process((float)(0.2 * std::sin(2 * kPi * 300 * i / FS)));
+                if (i > 3000) err = std::max(err, std::abs(y - 0.2 * std::sin(2 * kPi * 300 * (i - lat) / FS))); }
+            check(lat == (hq ? 37 : 31) && err < 2e-3, std::string(hq ? "4x" : "2x") + ": viive " + std::to_string(lat) + " näytettä (virhe " + std::to_string(err) + ")");
+        }
+        Vcs3 v; Polivoks pv;
+        check(v.oversampling() == 4 && pv.oversampling() == 4 && MoogLadder().oversampling() == 2, "VCS3 ja Polivoks 4x oletuksena, muut 2x");
+        ClassicFilter c; c.prepare(FS, 3); c.setType(cVcs3); const int lv = c.latency(); c.setType(cMoog); const int lm = c.latency(); c.setHq(true); const int lh = c.latency();
+        check(lv == 37 && lm == 31 && lh == 37, "ClassicFilter: viive tyypin ja laatutilan mukaan (" + std::to_string(lv) + ", " + std::to_string(lm) + ", " + std::to_string(lh) + ")");
+    }
     { // analogisuus: eri siemenet = eri yksilöt; analogisuus 0 = käytännössä samat
         auto diff = [](double analog) {
             MoogLadder a, b; a.prepare(FS, 1); b.prepare(FS, 2);

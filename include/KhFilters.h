@@ -37,23 +37,24 @@ constexpr double kPi = 3.14159265358979323846;
 
 // ---------------------------------------------------------------------------
 // 2x oversampler: windowed-sinc halfband FIR for both up and down.
-class Oversampler2x
+// Puolikaistasuodin 2x-ylinäytteistykseen (Kaiser-ikkunoitu sinc, joka toinen tappi nolla), polyphase:
+// ylöspäin toinen vaihe on pelkkä viive, alaspäin lasketaan vain nollasta poikkeavat tapit (symmetria taitettuna).
+//   NTAPS  tappien määrä, muotoa 4k + 3
+//   LEN    rengaspuskurin pituus, kahden potenssi, vähintään (NTAPS + 1) / 2
+// Kokonaisviive (ylös + alas) on tasan (NTAPS - 1) / 2 näytettä peruskellossa.
+template <int NTAPS, int LEN>
+class HalfbandOs
 {
 public:
-    // Puolikaistasuodin (Kaiser-ikkunoitu sinc, 63 tappia, joista joka toinen on nolla): tasainen 20 kHz:iin
-    // (alle 0,01 dB), estokaista 28 kHz:stä ylöspäin vähintään 78 dB (48 kHz:n peruskellolla). Vanha 31-tappinen
-    // Blackman-versio vaimensi 28-34 kHz:ssä vain 21-35 dB, joten särön yläsävelet laskostuivat kuuluvalle alueelle.
-    // Polyphase: ylöspäin toinen vaihe on pelkkä viive, alaspäin lasketaan vain nollasta poikkeavat tapit
-    // (symmetria taitettuna: 16 kertolaskua suuntaansa).
-    static constexpr int N = 63;             // tapit (4k + 3)
-    static constexpr int kHalf = (N + 1) / 4; // 16: taitettujen tappiparien määrä
-    static constexpr int kLen = 32, kMask = kLen - 1;
+    static constexpr int N = NTAPS;
+    static constexpr int kEven = (N + 1) / 2;   // nollasta poikkeavat parilliset tapit
+    static constexpr int kHalf = kEven / 2;     // taitetut parit
+    static constexpr int kMask = LEN - 1;
 
-    Oversampler2x()
+    explicit HalfbandOs(double beta = 7.857)    // ~80 dB
     {
         const int c = (N - 1) / 2;
         auto i0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; } return sum; };
-        const double beta = 7.857;           // ~80 dB
         double h[N]; double sum = 0.0;
         for (int n = 0; n < N; ++n)
         {
@@ -87,26 +88,34 @@ public:
         dnPos = (dnPos + 1) & kMask;
         dnA[(size_t) dnPos] = a;
         dnB[(size_t) dnPos] = b;
-        // lähtö otetaan a-näytteen hetkellä, jolloin kokonaisviive on tasan 31 näytettä (vanhassa 14,5, ilmoitettu 15)
+        // lähtö otetaan a-näytteen hetkellä, jolloin kokonaisviive on kokonaisluku
         return fold(dnA, dnPos) + hc * dnB[(size_t) ((dnPos - kDelay - 1) & kMask)];
     }
 
 private:
-    static constexpr int kDelay = ((N - 1) / 2 - 1) / 2;   // 15: keskitapin viive pareina
+    static constexpr int kDelay = ((N - 1) / 2 - 1) / 2;   // keskitapin viive pareina
     std::array<double, kHalf> e{};
     double hc = 0.5;
-    std::array<double, kLen> up{}, dnB{}, dnA{};
+    std::array<double, LEN> up{}, dnB{}, dnA{};
     int upPos = 0, dnPos = 0;
 
-    // sum_k h[2k] buf[n - k], k = 0..31, symmetria: h[2k] = h[2 (31 - k)]
-    double fold(const std::array<double, kLen>& buf, int pos) const
+    // sum_k h[2k] buf[n - k], k = 0..kEven-1, symmetria: h[2k] = h[2 (kEven - 1 - k)]
+    double fold(const std::array<double, LEN>& buf, int pos) const
     {
         double acc = 0.0;
         for (int k = 0; k < kHalf; ++k)
-            acc += e[(size_t) k] * (buf[(size_t) ((pos - k) & kMask)] + buf[(size_t) ((pos - (kLen - 1) + k) & kMask)]);
+            acc += e[(size_t) k] * (buf[(size_t) ((pos - k) & kMask)] + buf[(size_t) ((pos - (kEven - 1) + k) & kMask)]);
         return acc;
     }
 };
+
+// Kirjaston yleinen 2x-ylinäytteistin: 63 tappia, tasainen 20 kHz:iin (alle 0,01 dB), estokaista 28 kHz:stä ylöspäin
+// vähintään 78 dB (48 kHz:n peruskellolla), viive 31 näytettä. Vanha 31-tappinen Blackman-versio (ennen 5.12.2026)
+// vaimensi 28-34 kHz:ssä vain 21-35 dB.
+using Oversampler2x = HalfbandOs<63, 32>;
+// Toinen aste 4x-ylinäytteistykseen (2x -> 4x): siirtymäkaista on leveä (24 -> 72 kHz), joten 23 tappia riittää.
+// Viive 11 näytettä 2x-kellossa.
+using OversamplerStage2 = HalfbandOs<23, 16>;
 
 // ---------------------------------------------------------------------------
 // ~8 Hz DC blocker (the asymmetric shaping creates some DC).

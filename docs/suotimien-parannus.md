@@ -44,3 +44,41 @@ Muut suotimet: ylinäytteistin paransi Katkarapua (7 kHz: -62 -> -78 dB) ja muut
 - `Oversampler2x::latency()` on nyt 31 (ennen 15). Kaikki käyttäjät lukevat arvon funktiosta. Kickin (Kicks.h) lähtö
   myöhästyy 8 näytettä (0,17 ms) aiempaan verrattuna.
 - Vanhat versiot: commit 600dde8.
+
+## Toinen kierros (5.12.2026, myöhemmin): mikä pelasti loput
+
+Ensimmäisen kierroksen laskostumistesti (täysi 7 kHz:n sini kovalla drivella) oli epärealistinen ja johti osin harhaan.
+Realistisempi testi: kaistarajoitettu saha (amplitudi 0,5), cutoff 4 x perustaajuus, reso 0,7; epäharmonisen energian
+suhde harmoniseen alle 20 kHz:ssä (dB, pienempi = parempi). Sarakkeet: 277 Hz drive 0,3 / 1245 Hz drive 0,3 /
+1245 Hz drive 0,8 / 2489 Hz drive 0,8.
+
+| Suodin | Alkuperäinen | Nyt | Laatutila (4x kaikille) |
+|---|---|---|---|
+| Moog | -94 / -74 / -65 / -56 | -103 / -96 / -67 / -60 | -104 / -100 / -88 / -72 |
+| MS-20 | -103 / -96 / -94 / -69 | -103 / -98 / -97 / -75 | -104 / -100 / -100 / -93 |
+| MS-20 OTA | -103 / -83 / -75 / -55 | -103 / -97 / -84 / -55 | -105 / -100 / -91 / -62 |
+| IR3109 | -80 / -67 / -56 / -46 | -83 / -75 / -62 / -52 | -101 / -88 / -71 / -61 |
+| MRG LPF/a | -97 / -78 / -62 / -53 | -101 / -91 / -63 / -54 | -104 / -99 / -85 / -69 |
+| Polivoks | -68 / -42 / -38 / -24 | -104 / -69 / -53 / -34 | sama (aina 4x) |
+| Wasp | -78 / -65 / -63 / -56 | -82 / -67 / -68 / -60 | -93 / -72 / -75 / -66 |
+| Steiner-Parker | -103 / -86 / -82 / -63 | -103 / -98 / -91 / -66 | -104 / -101 / -94 / -67 |
+| VCS3 | -60 / -49 / -34 / -33 | -86 / -63 / -53 / -44 | sama (aina 4x) |
+| Z-plane | -47 / -31 / -24 / -21 | -80 / -64 / -39 / -35 | sama (aina 2x) |
+
+Mitä tehtiin:
+
+- **Ylinäytteistin** auttoi realistisella signaalilla selvästi enemmän kuin ensimmäinen testi näytti (Moog -74 -> -96,
+  MS-20 OTA -83 -> -97, MRG -78 -> -91 dB korkealla sahalla).
+- **4x-ylinäytteistys** (`ClassicBase::setOversampling(4)`, toinen aste 23-tappinen puolikaista): oletuksena VCS3:lle ja
+  Polivoksille, joiden epälineaarisuus on jyrkin. `ClassicFilter::setHq(true)` kytkee sen kaikille (kuorma noin 2x).
+  Viive 4x-tilassa 37 näytettä (2x: 31); `latency()` palauttaa oikean arvon tyypin mukaan.
+- **Z-plane** ajetaan nyt 2x-ylinäytteistettynä (ennen peruskellossa), viive 31 (ennen 0).
+- **Polivoks**: kokeiltu myös nopeusrajoituksen tarkka paloittain lineaarinen ratkaisu kovalla leikkauksella: huonompi
+  (-68 dB matalalla sahalla, kun pehmeä polvi antaa -98), peruttu. 7 kHz:n sinitestin roska ei ollut laskostumista vaan
+  rele-silmukan aliharmoninen lukkiutuminen (1 kHz = 7 kHz / 7), joka heikkenee vasta hyvin korkealla kellolla; sellaista
+  tuloa ei musiikissa ole.
+- **VCS3**: yksi ratkaisukierros 4x-kellossa ei riitä (-55 dB), kaksi tarvitaan. Kuorma on nyt sama kuin alkuperäisessä
+  (4,0 %), mutta laskostuminen 15-26 dB pienempi ja viritys osuu.
+
+Kuorma nyt (48 kHz, % yhtä instanssia kohti): Moog 0,7, SEM 0,3, MS-20 2,0, IR3109 1,4, Polivoks 2,5, Wasp 1,6,
+Steiner-Parker 0,8, VCS3 4,0, Z-plane 0,4, Serge 0,5, MS-20 OTA 2,2, MRG LPF/a 1,2.
