@@ -9,6 +9,7 @@
 //   Lorenz        Lorenzin attraktori
 //   Rungler       Rob Hordijkin Rungler: kaksi oskillaattoria ja 8-bittinen itseään syöttävä siirtorekisteri
 //   KolmeKappaletta  kolmen kappaleen painovoimasimulaatio LFO:na: välillä lähes jaksollinen, välillä joku sinkoutuu
+//   Askeleet      askelsekvensseri modulaattoriksi: 1–32 askelta, liuku, satunnaistus (Taikina)
 //   Morph         nuppitilojen A/B/C-morphaus (yhteinen makropalikka syntikoille)
 //   Logiikkakohina  CMOS-henkiset XOR-portit, jakaja (4040) ja siirtorekisteri (4015) äänilähteenä (Paratek-suunta)
 //
@@ -615,6 +616,52 @@ private:
     double fs = 48000, spd = 1, k = 0.1, soft = 0.05;
     uint32_t seed = 3;
     int cnt = 0;
+};
+
+// =====================================================================================================
+// Askeleet: askelsekvensseri modulaattorina. Kuvio 1–32 askelta (-1..1), luku vaiheesta (0..1 = koko kuvio),
+// joten tahdistus, uudelleenkäynnistys ja nopeus ovat käyttäjän (LFO-kehyksen) asia. Liuku (glide 0..1) =
+// osuus askeleen pituudesta, jonka aikana arvo liukuu edellisestä (S-käyrä). Tilaton luku: ei naksahda,
+// vaikka vaihe hyppäisi.
+// =====================================================================================================
+class Askeleet
+{
+public:
+    static constexpr int kMax = 32;
+    void set (int length, double glide01) { len = std::clamp (length, 1, kMax); glide = std::clamp (glide01, 0.0, 1.0); }
+    void setStep (int i, double v) { if (i >= 0 && i < kMax) s[(size_t) i] = std::clamp (v, -1.0, 1.0); }
+    double step (int i) const { return i >= 0 && i < kMax ? s[(size_t) i] : 0.0; }
+    int length() const { return len; }
+    int index (double ph) const { ph -= std::floor (ph); return std::min (len - 1, (int) (ph * len)); }
+    double value (double ph) const
+    {
+        ph -= std::floor (ph);
+        const double x = ph * len;
+        const int i = std::min (len - 1, (int) x);
+        const double f = x - i, cur = s[(size_t) i];
+        if (glide <= 0.0 || f >= glide) return cur;
+        const double prev = s[(size_t) ((i + len - 1) % len)];
+        double t = f / glide; t = t * t * (3.0 - 2.0 * t);
+        return prev + (cur - prev) * t;
+    }
+    // satunnainen kuvio: amount 0..1 (0 = nykyinen säilyy), quant > 0 = arvot pyöristetään quant+1 tasoon
+    void randomize (uint32_t seed, double amount = 1.0, int quant = 0)
+    {
+        uint32_t x = seed * 2654435761u + 0x9E3779B9u;
+        for (auto& v : s)
+        {
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            double r = (x >> 8) * (1.0 / 8388608.0) - 1.0;
+            if (quant > 0) r = std::round ((r + 1.0) * 0.5 * quant) / quant * 2.0 - 1.0;
+            v = std::clamp (v + (r - v) * std::clamp (amount, 0.0, 1.0), -1.0, 1.0);
+        }
+    }
+    void fill (double v) { for (auto& x : s) x = std::clamp (v, -1.0, 1.0); }
+
+private:
+    std::array<double, kMax> s {};
+    int len = 16;
+    double glide = 0.0;
 };
 
 // =====================================================================================================
