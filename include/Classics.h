@@ -425,35 +425,43 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Polivoks: Chamberlin-SVF (4x sisäisesti) jonka integraattorit ovat nopeusrajoitettuja ja
-// törmäävät kiskoihin. setMode: 0 = LP, 1 = BP
+// Polivoks, Wasp ja Steiner-Parker, versio 2 (5.12.2026): TPT-tilamuuttujasuodin (Zavalishin). Vanhat versiot olivat
+// Chamberlin-rakenteita (eksplisiittinen, 4x sisäisesti): viritys valui ylhäällä (Wasp: 10 kHz soi 7,4 kHz:ssä),
+// resonanssia piti rajoittaa vakauden takia, ja Polivoksin kova nopeusrajoitus laskostui pahasti. Nyt hp ratkaistaan
+// viiveettä, joten cutoff osuu koko alueella, ja epälineaarisuudet ovat samoissa kohdissa kuin ennen (integraattorien
+// tuloissa, tiloissa ja takaisinkytkennässä), joten luonne ja tasot ovat matalilla cutoffeilla ennallaan.
+
+// Polivoks: operaatiovahvistinintegraattorit, joiden nopeus on rajallinen (slew) ja jotka törmäävät kiskoihin.
+// setMode: 0 = LP, 1 = BP
 class Polivoks : public ClassicBase<Polivoks>
 {
 public:
-    void coreReset() { bp = lp = 0; }
+    void coreReset() { s1 = s2 = 0; }
     double tick (double x, double fmOct)
     {
-        const double fsI = 2.0 * fs2;                        // kaksi askelta per 2x-näyte
-        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
-        const double f = 2.0 * std::sin (kPi * fc / fsI);
-        double k = 2.0 - 2.1 * res;                          // negatiivinen = kasvava värähtely, kiskot rajaavat
-        k = std::min (k, 2.0 - f - 0.02);
-        const double slew = 2.0 * kPi * 2600.0 / (1.0 + 2.5 * drive) * 1.0 / fsI;   // K140UD12-henkinen
+        const double g = an::gOf (fcNow (fmOct), fs2);
+        const double g1 = g * an.mis[0], g2 = g * an.mis[1];
+        // negatiivinen = kasvava värähtely. Itseoskilloinnin taso vakautetaan (vaimennus kääntyy positiiviseksi, kun
+        // kaistanpäästön tila ylittää ~0,35), jolloin taso ja sen mukana viritys eivät riipu cutoffista
+        double k = 2.0 - 2.1 * res;
+        if (k < 0.0) k *= 1.0 - 8.0 * s1 * s1;
+        // K140UD12-henkinen nopeusrajoitus: integraattorin suurin muutos näytettä kohti. Pehmeä polvi (ei kova
+        // leikkaus kuten ennen), jolloin räminä säilyy mutta laskostuu vähemmän
+        const double slew = kPi * 2600.0 / (1.0 + 2.5 * drive) / fs2;
         const double in = x * (1.0 + 2.5 * drive);
-        double out = 0;
-        for (int it = 0; it < 2; ++it)
-        {
-            const double hp = in - lp - k * bp;
-            bp += std::clamp (f * an.mis[0] * hp, -slew, slew);
-            bp = an::rail (bp, 1.25);
-            lp += std::clamp (f * an.mis[1] * bp, -slew, slew);
-            lp = an::rail (lp, 1.25);
-            out += (mode == 1 ? bp : lp);
-        }
-        return 0.5 * out / (1.0 + 1.2 * drive);
+        // (Kokeiltu 5.12.2026: rajoituksen implisiittinen ratkaisu Newtonilla ei parantanut laskostumista, kaksinkertaisti
+        // kuorman ja huononsi itseoskilloinnin viritystä ylhäällä, joten rajoitus tehdään lineaarisen ratkaisun jälkeen.)
+        const double hp = (in - (k + g1) * s1 - s2) / (1.0 + k * g1 + g1 * g2);
+        const double v1 = an::rail (g1 * hp, slew);
+        const double bp = v1 + s1;
+        s1 = an::rail (bp + v1, 1.25);
+        const double v2 = an::rail (g2 * bp, slew);
+        const double lp = v2 + s2;
+        s2 = an::rail (lp + v2, 1.25);
+        return (mode == 1 ? bp : lp) / (1.0 + 1.2 * drive);
     }
 private:
-    double bp = 0, lp = 0;
+    double s1 = 0, s2 = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -462,41 +470,55 @@ private:
 class Wasp : public ClassicBase<Wasp>
 {
 public:
-    void coreReset() { bp = lp = 0; }
+    void coreReset() { s1 = s2 = 0; }
     static double cmos (double v)
     {
         // jyrkkä keskikohta, pehmeät ja epäsymmetriset kiskot (CD4069 lineaarisessa käytössä):
         // positiivinen puoli taittuu loivemmin ja korkeammalle kuin negatiivinen
         return v >= 0.0 ? an::tanhF (1.3 * v) / 1.3 : an::tanhF (2.1 * v) / 1.75;
     }
+    static double cmosD (double v, double& d)
+    {
+        if (v >= 0.0) { const double t = an::tanhF (1.3 * v); d = 1.0 - t * t; return t / 1.3; }
+        const double t = an::tanhF (2.1 * v); d = 1.2 * (1.0 - t * t); return t / 1.75;
+    }
     double tick (double x, double fmOct)
     {
-        const double fsI = 2.0 * fs2;
-        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
-        const double f = 2.0 * std::sin (kPi * fc / fsI);
-        double k = 2.0 - 2.12 * res;
-        k = std::clamp (k, -0.12, 2.0 - f - 0.02);
+        const double g = an::gOf (fcNow (fmOct), fs2);
+        const double g1 = g * an.mis[0], g2 = g * an.mis[1];
+        // itseoskilloinnin taso vakautetaan kuten Polivoksissa (ennen taso kasvoi cutoffin mukana 0,30 -> 0,95 ja
+        // sävel jäi sitä mukaa alle: 10 kHz soi 7,4 kHz:ssä)
+        double k = std::max (-0.12, 2.0 - 2.12 * res);
+        if (k < 0.0) k *= 1.0 - 5.5 * s1 * s1;
         const double in = x * (1.0 + 3.0 * drive);
-        double out = 0, hp = 0;
+        // CMOS-käyrät ovat silmukan sisällä: ratkaistaan implisiittisesti (Newton, tuntematon v1)
+        double hp = (in - (k + g1) * s1 - s2) / (1.0 + k * g1 + g1 * g2);
+        double v1 = g1 * cmos (hp), bp = 0, lp = 0, v2 = 0;
         for (int it = 0; it < 2; ++it)
         {
-            hp = in - lp - k * bp;
-            bp += f * an.mis[0] * cmos (hp);
-            bp = an::rail (bp, 1.6);
-            lp += f * an.mis[1] * cmos (bp);
-            lp = an::rail (lp, 1.6);
-            switch (mode)
-            {
-                case 1: out += bp; break;
-                case 2: out += hp; break;
-                case 3: out += hp + lp; break;
-                default: out += lp; break;
-            }
+            double d1, d2;
+            bp = s1 + v1;
+            v2 = g2 * cmosD (bp, d2);
+            lp = s2 + v2;
+            hp = in - k * bp - lp;
+            const double r1 = g1 * cmosD (hp, d1);
+            v1 -= (v1 - r1) / (1.0 + d1 * g1 * (k + d2 * g2));
         }
-        return 0.5 * out / (1.0 + 1.5 * drive);
+        bp = s1 + v1; v2 = g2 * cmos (bp); lp = s2 + v2; hp = in - k * bp - lp;
+        s1 = an::rail (bp + v1, 1.6);
+        s2 = an::rail (lp + v2, 1.6);
+        double out;
+        switch (mode)
+        {
+            case 1: out = bp; break;
+            case 2: out = hp; break;
+            case 3: out = hp + lp; break;
+            default: out = lp; break;
+        }
+        return out / (1.0 + 1.5 * drive);
     }
 private:
-    double bp = 0, lp = 0;
+    double s1 = 0, s2 = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -505,29 +527,27 @@ private:
 class SteinerParker : public ClassicBase<SteinerParker>
 {
 public:
-    void coreReset() { bp = lp = 0; }
+    void coreReset() { s1 = s2 = 0; }
     double tick (double x, double fmOct)
     {
-        const double fsI = 2.0 * fs2;
-        const double fc = std::min (fcNow (fmOct), 0.2 * fsI);
-        const double f = 2.0 * std::sin (kPi * fc / fsI);
-        double k = 2.0 - 2.35 * res;                         // yli 0,85: kirkuu
-        k = std::min (k, 2.0 - f - 0.02);
+        const double g = an::gOf (fcNow (fmOct), fs2);
+        const double g1 = g * an.mis[0], g2 = g * an.mis[1];
+        // vaimennus kulkee diodien läpi: iso värähtely vaimenee suhteessa vähemmän. Diodin vahvistus arvioidaan
+        // kaistanpäästön tilasta (viiveetön ratkaisu tarvitsee lineaarisen kertoimen)
+        const double a = std::abs (s1);
+        const double k = (2.0 - 2.35 * res) * (a > 1.0e-6 ? an::diode (a, 0.55) / a : 1.0);   // reso yli 0,85: kirkuu
         const double in = x * (1.0 + 3.0 * drive);
-        double out = 0, hp = 0;
-        for (int it = 0; it < 2; ++it)
-        {
-            hp = in - lp - k * an::diode (bp, 0.55);
-            bp += f * an.mis[0] * hp;
-            bp = an::rail (bp, 1.4);
-            lp += f * an.mis[1] * bp;
-            lp = an::rail (lp, 1.4);
-            out += mode == 1 ? bp : mode == 2 ? hp : lp;
-        }
-        return 0.5 * out / (1.0 + 1.5 * drive);
+        const double hp = (in - (k + g1) * s1 - s2) / (1.0 + k * g1 + g1 * g2);
+        const double v1 = g1 * hp;
+        const double bp = v1 + s1;
+        s1 = an::rail (bp + v1, 1.4);
+        const double v2 = g2 * bp;
+        const double lp = v2 + s2;
+        s2 = an::rail (lp + v2, 1.4);
+        return (mode == 1 ? bp : mode == 2 ? hp : lp) / (1.0 + 1.5 * drive);
     }
 private:
-    double bp = 0, lp = 0;
+    double s1 = 0, s2 = 0;
 };
 
 // ---------------------------------------------------------------------------
