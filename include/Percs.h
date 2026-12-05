@@ -5,7 +5,8 @@
 //   KLOP (puupalikka), KLIP (klaavit / kantti), KLUP (vesipisara: sävel nousee), KLONK (peltipurkki),
 //   TOM, CONGA, BONGO, TABLA (sävel liukuu ylös), COWBELL (808-tyyppi: kaksi kanttiaaltoa + kaistanpäästö),
 //   BELL (agogo), MARIMBA, TRIANGLE, SHAKER (hiukkaskohina),
-//   KELLO (Kello-syntikan modaalitaulukot: MATERIAL liukuu kielestä puuhun, kirkonkelloon ja lasiin, 16 moodia)
+//   KELLO (Kello-syntikan modaalitaulukot: MATERIAL liukuu kielestä puuhun, kirkonkelloon ja lasiin, 16 moodia;
+//          METAL liukuu kellosta symbaaliin)
 // Yhteiset säätimet: sävel, decay, sävy (osasävelten kallistus), hajonta (epäharmonisuus), materiaali (korkeat
 // vaimenevat nopeammin), kovuus (kapulan pehmeys), lyöntikohta, sävelverho, kohina, rulla (2-5 iskua), elävyys.
 // Reaaliaikaturvallinen: ei varauksia. prepare(fs) -> trigger(params, seed) -> tick().
@@ -73,6 +74,8 @@ public:
         double hp = 30, lp = 20000;
         double vel = 1.0, velLevel = 0.6, velTone = 0.3;
         double material = 2.0;    // KELLO: 0 kieli, 1 puu, 2 kirkonkello, 3 lasi (liukuu)
+        double metal = 0.0;       // KELLO: 0 = kello, 1 = symbaali (moodit kahdentuvat ja huojuvat, suhteet hajoavat, yläpää ja
+                                  // kohinapesu nousevat, moodien summa särötetään: keskinäismodulaatio tihentää spektrin)
     };
 
     void prepare (double sampleRate) { fs = sampleRate; on = false; }
@@ -118,6 +121,7 @@ public:
                     if (ts > 0.0 && nm < kMax) addMode (f, a * 0.8 * ts, dk * 0.09, osc ? 0.3 : -0.3);
                 }
             cowbell = true;
+            metalG = 1.0;
         }
         else if (w == mKello)
         {
@@ -126,20 +130,35 @@ public:
             cowbell = false;
             const double st = 1.0 + 0.7 * std::clamp (p.spread, -0.5, 0.5);
             const double pos = 0.02 + 0.48 * std::clamp (p.strike, 0.0, 1.0);
+            // METAL (0..1): kello -> symbaali. Jokainen moodi kahdentuu kahdeksi huojuvaksi osasäveleksi (16 x 2 = kMax),
+            // suhteet hajoavat (kiinteä, mallikohtainen hajonta: sama ääni joka iskulla), perussävel vaimenee ja yläpää
+            // nousee ja soi pidempään (symbaalin pesu). Tick: moodien summa särötetään (909-tyyppinen tiheä spektri).
+            const double mt = std::clamp (p.metal, 0.0, 1.0);
+            const auto hk = [] (int k, int salt) { uint32_t h = (uint32_t) k * 0x9E3779B1u + (uint32_t) salt * 0x85EBCA77u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; return (double) (h & 0xFFFF) / 65535.0; };
             for (int k = 0; k < 16 && nm < kMax; ++k)   // 16 moodia (kMax kasvoi 32:een cowbellin kaksivaiheisen verhon takia)
             {
-                const double r = std::pow (kfx::modeRatio (p.material, k), st);
+                double r = std::pow (kfx::modeRatio (p.material, k), st);
+                if (mt > 0.0 && k > 0) r *= std::exp2 (mt * 0.45 * (hk (k, 1) - 0.5));   // enintään ±2,7 puolisäveltä
                 const double f = f0 * r;
                 if (f > 0.45 * fs || f < 20.0) continue;
-                double a = std::pow (r, -0.6 + 0.9 * tone) * (0.15 + 0.85 * std::abs (std::sin (kPi * pos * r)));
+                double a = std::pow (r, -0.6 + 0.9 * tone + 0.9 * mt) * (0.15 + 0.85 * std::abs (std::sin (kPi * pos * r)));
+                if (k == 0) a *= 1.0 - 0.75 * mt;
                 a /= std::sqrt (1.0 + std::pow (f / fc, 4.0));
-                const double dk = dec / (1.0 + 4.0 * std::clamp (p.damp, 0.0, 1.0) * std::pow (std::max (0.0, r - 1.0), 0.8));
-                addMode (f, a, dk, (k % 2 ? 1.0 : -1.0) * std::clamp (p.width, 0.0, 1.0) * 0.7 * (k > 0));
+                double dk = dec / (1.0 + 4.0 * std::clamp (p.damp, 0.0, 1.0) * std::pow (std::max (0.0, r - 1.0), 0.8));
+                dk *= 1.0 + mt * 0.8 * std::min (1.0, (r - 1.0) / 6.0);   // yläpää soi pidempään
+                const double pan = (k % 2 ? 1.0 : -1.0) * std::clamp (p.width, 0.0, 1.0) * 0.7 * (k > 0);
+                if (mt <= 0.0) { addMode (f, a, dk, pan); continue; }
+                const double d = mt * (0.006 + 0.03 * hk (k, 2));   // huojunta 0,6 .. 3,6 %
+                if (f * (1.0 + d) > 0.45 * fs) { addMode (f, a, dk, pan); continue; }
+                addMode (f * (1.0 - d), a * 0.72, dk, pan - 0.3 * mt);
+                if (nm < kMax) addMode (f * (1.0 + d), a * 0.72, dk * (0.8 + 0.4 * hk (k, 3)), -pan + 0.3 * mt);
             }
+            metalG = 1.0 + 5.0 * mt;
         }
         else
         {
             cowbell = false;
+            metalG = 1.0;
             for (int k = 0; k < D.n && nm < kMax; ++k)
             {
                 const double r = 1.0 + (D.r[k] - 1.0) * (1.0 + std::clamp (p.spread, -0.5, 0.5));
@@ -162,8 +181,15 @@ public:
         pe = 1.0; peR = std::exp (-6.9078 / (std::max (1.0, p.pitchMs) * 0.001 * fs));
         // kohina / shaker
         nLevel = shaker ? 1.0 : std::clamp (p.noise, 0.0, 1.0);
-        nR = std::exp (-6.9078 / (std::max (1.0, shaker ? dec : p.noiseMs) * 0.001 * fs));
-        setSvf (nf, std::clamp (shaker ? f0 : p.noiseHz, 100.0, 0.45 * fs), shaker ? 2.5 : 1.2);
+        double nMs = shaker ? dec : p.noiseMs, nHz = shaker ? f0 : p.noiseHz;
+        if (w == mKello && p.metal > 0.0)   // METAL: kohinapesu 7,5 kHz:n ympärillä, pituus puolet decaysta
+        {
+            const double mt = std::clamp (p.metal, 0.0, 1.0);
+            nLevel = std::max (nLevel, 0.35 * mt);
+            nMs = nMs + (0.5 * dec - nMs) * mt; nHz = nHz + (7500.0 - nHz) * mt;
+        }
+        nR = std::exp (-6.9078 / (std::max (1.0, nMs) * 0.001 * fs));
+        setSvf (nf, std::clamp (nHz, 100.0, 0.45 * fs), shaker ? 2.5 : 1.2);
         nz[0] = nz[1] = {};
         noiseRng = Rng (seed * 7919u + 3u);
         shakeA = 0.012 * fs;   // shakerin nousu
@@ -215,6 +241,11 @@ public:
             energy += std::abs (m.zr) + std::abs (m.zi) + m.pend;
         }
         l *= normG; r *= normG;
+        if (metalG > 1.0)   // METAL: moodien summan särö (keskinäismodulaatio); huippu 0,5 pysyy paikallaan
+        {
+            const double n = 0.5 / std::tanh (0.5 * metalG);
+            l = std::tanh (l * metalG) * n; r = std::tanh (r * metalG) * n;
+        }
         // kohina tai shaker
         if (nLevel > 0.0)
         {
@@ -283,7 +314,7 @@ private:
     Mode md[kMax];
     int nm = 0;
     bool on = false, cowbell = false, shaker = false;
-    double normG = 1, level = 1, pe = 1, peR = 0, attN = 1;
+    double normG = 1, level = 1, pe = 1, peR = 0, attN = 1, metalG = 1;
     double nLevel = 0, nR = 0, nEnv = 0, shakeA = 1, shakeE = 0, shakeG = 1; int64_t shakeT = 0;
     SvfC nf; SvfS nz[2];
     Rng noiseRng;
