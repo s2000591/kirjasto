@@ -54,7 +54,7 @@ int main()
         Kick::Params p; p.model = Kick::m909; p.tune = 49.4; p.pitch = 29.4; p.pitchTime = Kick::tr909PitchTime (10); p.decay = Kick::tr909Decay (10);
         p.click = 0; p.shape = 0.15;
         auto y = render (k, p, fs);
-        const double f25 = freqAt (y, fs, 0.018, 0.032), f66 = freqAt (y, fs, 0.055, 0.08), fe = freqAt (y, fs, 0.25, 0.45);
+        const double f25 = freqAt (y, fs, 0.018, 0.032), f66 = freqAt (y, fs, 0.05, 0.085), fe = freqAt (y, fs, 0.25, 0.45);
         check (std::abs (f25 - 143) < 15, "909 TUNE 10: 25 ms:n kohdalla ~143 Hz", f25);
         check (std::abs (f66 - 73) < 8, "909 TUNE 10: 66 ms:n kohdalla ~73 Hz", f66);
         check (std::abs (fe - 49.4) < 1.0, "909: loppusävel 49,4 Hz", fe);

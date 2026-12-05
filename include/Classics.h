@@ -302,32 +302,54 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Roland IR3109: neljä OTA-astetta, tanh erotuksesta, osittainen passband-kompensointi
+// Roland IR3109: neljä OTA-astetta (tanh erotuksesta), tulon OTA, osittainen passband-kompensointi.
+//
+// Versio 2 (5.12.2026): viiveetön rakenne. Vanha versio laski asteet eksplisiittisesti ja takaisinkytkennässä oli
+// näytteen viive, joten cutoffin noustessa resonanssi heikkeni (reso 0,9: +25 dB 300 Hz:ssä, +4 dB 8 kHz:ssä),
+// viritys karkasi (8 kHz soi 9 kHz:ssä) ja itseoskillointi loppui 6 kHz:n yläpuolella. Nyt:
+//   * asteet ovat puolisuunnikassäännöllä (TPT), ja jokaisen asteen tanh ratkaistaan implisiittisesti (yksi Newton-askel lineaarisesta arvauksesta)
+//   * resonanssisilmukka ratkaistaan ilman viivettä: lähtö ennustetaan lineaarisilla asteilla ja tulon OTA Newtonilla
+//   * epälineaarisuudet, tasot ja resonanssin käyrä ovat samat kuin ennen, joten matalilla cutoffeilla ääni on sama
 class Ir3109 : public ClassicBase<Ir3109>
 {
 public:
-    void coreReset() { y.fill (0); fb = 0; }
+    void coreReset() { z.fill (0); yPrev = 0; }
     double tick (double x, double fmOct)
     {
-        const double fc = fcNow (fmOct);
-        const double w = 1.0 - std::exp (-2.0 * kPi * fc / fs2);
+        const double g0 = an::gOf (fcNow (fmOct), fs2);
         const double vt = 0.8 + 2.0 * drive;
-        const double r = res * 1.04;
-        double in = x * (1.0 + 1.0 * r) - 4.7 * r * fb;
-        in = an::tanhF (in * 0.8) / 0.8;                     // tulon OTA
-        double prev = in;
-        for (int k = 0; k < 4; ++k)
+        const double k = 4.7 * res * 1.04;
+        double g[4], G[4];
+        for (int i = 0; i < 4; ++i) { g[i] = g0 * an.mis[(size_t) i]; G[i] = g[i] / (1.0 + g[i]); }
+        // lineaarinen ennuste: y4 = Gam u + S
+        const double Gam = G[0] * G[1] * G[2] * G[3];
+        const double S = G[3] * (G[2] * (G[1] * (1.0 - G[0]) * z[0] + (1.0 - G[1]) * z[1]) + (1.0 - G[2]) * z[2]) + (1.0 - G[3]) * z[3];
+        const double in = x * (1.0 + res * 1.04);
+        double y = yPrev;
+        for (int it = 0; it < 2; ++it)
         {
-            auto& s = y[(size_t) k];
-            s += w * an.mis[(size_t) k] * an::tanhF ((prev - s) * vt) / vt;
-            prev = s;
+            const double t = an::tanhF ((in - k * y) * 0.8);
+            y -= (y - Gam * t / 0.8 - S) / (1.0 + Gam * k * (1.0 - t * t));
         }
-        fb = y[3];                                           // näytteen viive takaisinkytkennässä (2x)
-        return y[3] / (1.0 + 0.3 * drive);
+        yPrev = y;
+        double u = an::tanhF ((in - k * y) * 0.8) / 0.8;     // tulon OTA
+        for (int i = 0; i < 4; ++i)
+        {
+            // aste: o = z + g T(u - o), T(v) = tanh(v vt) / vt; alkuarvaus lineaarisesta asteesta
+            const double zi = z[(size_t) i];
+            double o = G[i] * u + (1.0 - G[i]) * zi;
+            {
+                const double t = an::tanhF ((u - o) * vt);
+                o -= (o - zi - g[i] * t / vt) / (1.0 + g[i] * (1.0 - t * t));
+            }
+            z[(size_t) i] = 2.0 * o - zi;
+            u = o;
+        }
+        return u / (1.0 + 0.3 * drive);
     }
 private:
-    std::array<double, 4> y {};
-    double fb = 0;
+    std::array<double, 4> z {};
+    double yPrev = 0;
 };
 
 // ---------------------------------------------------------------------------

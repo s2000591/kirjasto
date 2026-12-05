@@ -40,61 +40,70 @@ constexpr double kPi = 3.14159265358979323846;
 class Oversampler2x
 {
 public:
-    static constexpr int N = 31; // taps (odd)
+    // Puolikaistasuodin (Kaiser-ikkunoitu sinc, 63 tappia, joista joka toinen on nolla): tasainen 20 kHz:iin
+    // (alle 0,01 dB), estokaista 28 kHz:stä ylöspäin vähintään 78 dB (48 kHz:n peruskellolla). Vanha 31-tappinen
+    // Blackman-versio vaimensi 28-34 kHz:ssä vain 21-35 dB, joten särön yläsävelet laskostuivat kuuluvalle alueelle.
+    // Polyphase: ylöspäin toinen vaihe on pelkkä viive, alaspäin lasketaan vain nollasta poikkeavat tapit
+    // (symmetria taitettuna: 16 kertolaskua suuntaansa).
+    static constexpr int N = 63;             // tapit (4k + 3)
+    static constexpr int kHalf = (N + 1) / 4; // 16: taitettujen tappiparien määrä
+    static constexpr int kLen = 32, kMask = kLen - 1;
 
     Oversampler2x()
     {
-        const int M = N - 1;
-        double sum = 0.0;
+        const int c = (N - 1) / 2;
+        auto i0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; } return sum; };
+        const double beta = 7.857;           // ~80 dB
+        double h[N]; double sum = 0.0;
         for (int n = 0; n < N; ++n)
         {
-            const double t = n - M / 2.0;
-            const double sinc = (t == 0.0) ? 0.5 : std::sin(kPi * 0.5 * t) / (kPi * t);
-            const double w = 0.42 - 0.5 * std::cos(2 * kPi * n / M) + 0.08 * std::cos(4 * kPi * n / M);
-            h[n] = sinc * w;
+            const int t = n - c;
+            const double sinc = (t == 0) ? 0.5 : ((t % 2) == 0 ? 0.0 : std::sin(kPi * 0.5 * t) / (kPi * t));
+            const double r = (double) t / c;
+            h[n] = sinc * i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(beta);
             sum += h[n];
         }
-        for (auto& c : h) c /= sum; // unity DC gain
+        for (int k = 0; k < kHalf; ++k) e[(size_t) k] = h[2 * k] / sum;   // parilliset tapit, alkupuolisko (symmetrinen)
+        hc = h[c] / sum;
         reset();
     }
 
-    void reset() { up.fill(0.0); dn.fill(0.0); upPos = dnPos = 0; }
+    void reset() { up.fill(0.0); dnB.fill(0.0); dnA.fill(0.0); upPos = dnPos = 0; }
 
     static constexpr int latency() { return (N - 1) / 2; } // at base rate (up+down)
 
     // one base-rate sample in -> two high-rate samples out
     void upsample(double x, double& a, double& b)
     {
-        push(up, upPos, 2.0 * x); a = conv(up, upPos);
-        push(up, upPos, 0.0);     b = conv(up, upPos);
+        upPos = (upPos + 1) & kMask;
+        up[(size_t) upPos] = x;
+        a = 2.0 * fold(up, upPos);
+        b = 2.0 * hc * up[(size_t) ((upPos - kDelay) & kMask)];
     }
 
     // two high-rate samples in -> one base-rate sample out
     double downsample(double a, double b)
     {
-        push(dn, dnPos, a);
-        push(dn, dnPos, b);
-        return conv(dn, dnPos);
+        dnPos = (dnPos + 1) & kMask;
+        dnA[(size_t) dnPos] = a;
+        dnB[(size_t) dnPos] = b;
+        // lähtö otetaan a-näytteen hetkellä, jolloin kokonaisviive on tasan 31 näytettä (vanhassa 14,5, ilmoitettu 15)
+        return fold(dnA, dnPos) + hc * dnB[(size_t) ((dnPos - kDelay - 1) & kMask)];
     }
 
 private:
-    std::array<double, N> h{};
-    std::array<double, N> up{}, dn{};
+    static constexpr int kDelay = ((N - 1) / 2 - 1) / 2;   // 15: keskitapin viive pareina
+    std::array<double, kHalf> e{};
+    double hc = 0.5;
+    std::array<double, kLen> up{}, dnB{}, dnA{};
     int upPos = 0, dnPos = 0;
 
-    static void push(std::array<double, N>& buf, int& pos, double v)
-    {
-        pos = (pos + 1) % N;
-        buf[pos] = v;
-    }
-    double conv(const std::array<double, N>& buf, int pos) const
+    // sum_k h[2k] buf[n - k], k = 0..31, symmetria: h[2k] = h[2 (31 - k)]
+    double fold(const std::array<double, kLen>& buf, int pos) const
     {
         double acc = 0.0;
-        for (int i = 0; i < N; ++i)
-        {
-            acc += h[i] * buf[pos];
-            pos = (pos == 0) ? N - 1 : pos - 1;
-        }
+        for (int k = 0; k < kHalf; ++k)
+            acc += e[(size_t) k] * (buf[(size_t) ((pos - k) & kMask)] + buf[(size_t) ((pos - (kLen - 1) + k) & kMask)]);
         return acc;
     }
 };
