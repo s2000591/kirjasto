@@ -56,16 +56,26 @@ struct JilesAtherton
         const double t2 = c * Ms / a * dl;
         return ((1.0 - c) * deltaM * dm / den + t2) / (1.0 - alpha * t2);
     }
+    // Hystereesi riippuu vain H:n kulkemasta polusta, ei ajasta. Jos H hyppää yhdellä näytteellä paljon (sahan reuna,
+    // isku), yksi RK2-askel on epätarkka, ja virhe riippuu reunan kohdasta näytteiden välissä: kuului aliharmonisena
+    // rahinana (-29 dB 277 Hz:n sahalla). Iso muutos jaetaan siksi osa-askeliin (enintään a / 4 kerrallaan).
     double step (double H)
     {
-        const double dH = H - Hp;
-        const double k1 = dMdH (Hp, dH, M) * dH;
-        const double k2 = dMdH (0.5 * (Hp + H), dH, M + 0.5 * k1) * dH;
-        M = std::clamp (M + k2, -1.2 * Ms, 1.2 * Ms);
+        const double total = H - Hp;
+        const int n = std::clamp ((int) std::ceil (std::abs (total) / (0.25 * a)), 1, kMaxSub);
+        const double dH = total / n;
+        for (int i = 0; i < n; ++i)
+        {
+            const double k1 = dMdH (Hp, dH, M) * dH;
+            const double k2 = dMdH (Hp + 0.5 * dH, dH, M + 0.5 * k1) * dH;
+            M = std::clamp (M + k2, -1.2 * Ms, 1.2 * Ms);
+            Hp += dH;
+        }
         if (! std::isfinite (M)) M = 0.0;
         Hp = H;
         return M / Ms;
     }
+    static constexpr int kMaxSub = 16;
 };
 
 class Saturaatio

@@ -116,6 +116,57 @@ using Oversampler2x = HalfbandOs<63, 32>;
 // Toinen aste 4x-ylinäytteistykseen (2x -> 4x): siirtymäkaista on leveä (24 -> 72 kHz), joten 23 tappia riittää.
 // Viive 11 näytettä 2x-kellossa.
 using OversamplerStage2 = HalfbandOs<23, 16>;
+// Kolmas aste (4x -> 8x): 11 tappia, viive 5 näytettä 4x-kellossa.
+using OversamplerStage3 = HalfbandOs<11, 8>;
+
+// Valmis 2x / 4x / 8x -ylinäytteistin epälineaarisuuksille: process(x, f) kutsuu f:ää (double -> double)
+// kerroin kertaa näytettä kohti korkeassa kellossa. Viive on kokonaisluku peruskellossa: 31 (2x), 37 (4x), 38 (8x).
+template <int FACTOR>
+class OversamplerX
+{
+public:
+    static_assert (FACTOR == 2 || FACTOR == 4 || FACTOR == 8, "kerroin 2, 4 tai 8");
+    static constexpr int factor() { return FACTOR; }
+    static constexpr int latency() { return FACTOR == 2 ? 31 : (FACTOR == 4 ? 37 : 38); }
+    void reset() { u2.reset(); d2.reset(); u4.reset(); d4.reset(); u8.reset(); d8.reset(); h2 = h4 = 0.0; }
+
+    template <class F>
+    double process (double x, F&& f)
+    {
+        double a, b;
+        u2.upsample (x, a, b);
+        // (kutsut erillisinä lauseina: funktion argumenttien laskentajärjestys ei ole määrätty, ja f:llä on tila)
+        if (FACTOR == 2) { const double fa = f (a); const double fb = f (b); return d2.downsample (fa, fb); }
+        const double ra = stage4 (a, f); const double rb = stage4 (b, f);
+        if (FACTOR == 8) return d2.downsample (ra, rb);
+        const double ya = h2, yb = ra; h2 = rb;              // 4x: yhden 2x-näytteen tasaus
+        return d2.downsample (ya, yb);
+    }
+
+private:
+    template <class F>
+    double stage4 (double v, F&& f)
+    {
+        double p, q;
+        u4.upsample (v, p, q);
+        if (FACTOR == 4) { const double fp = f (p); const double fq = f (q); return d4.downsample (fp, fq); }
+        const double sp = stage8 (p, f); const double sq = stage8 (q, f);
+        const double ya = h4, yb = sp; h4 = sq;              // 8x: yhden 4x-näytteen tasaus
+        return d4.downsample (ya, yb);
+    }
+    template <class F>
+    double stage8 (double v, F&& f)
+    {
+        double m, n;
+        u8.upsample (v, m, n);
+        const double fm = f (m); const double fn = f (n);
+        return d8.downsample (fm, fn);
+    }
+    Oversampler2x u2, d2;
+    OversamplerStage2 u4, d4;
+    OversamplerStage3 u8, d8;
+    double h2 = 0.0, h4 = 0.0;
+};
 
 // ---------------------------------------------------------------------------
 // ~8 Hz DC blocker (the asymmetric shaping creates some DC).

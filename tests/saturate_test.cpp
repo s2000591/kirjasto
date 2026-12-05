@@ -114,6 +114,22 @@ int main()
         const double tilt = gainDb (p, 8000, 0.01) - gainDb (p, 100, 0.01);
         check (tilt > 8.0, "tone +100 %: diskantti / basso (dB)", tilt);
     }
+    { // 5.12.2026: nauhan hystereesi ei saa riippua siitä, mihin kohtaan näytteiden väliä sahan reuna osuu:
+      // sama jakso eri vaiheilla -> lähes sama huipusta huippuun -arvo (ennen osa-askelia vaihteli useita prosentteja)
+        JilesAtherton ja; double lo = 1e9, hi = -1e9;
+        for (int ph = 0; ph < 8; ++ph)
+        {
+            ja.reset(); double mn = 1e9, mx = -1e9;
+            for (int i = 0; i < 4000; ++i)
+            {
+                const double t = (i + ph / 8.0) / 173.3; const double saw = 2.0 * (t - std::floor (t)) - 1.0;
+                const double m = ja.step (saw * 6.0e4);
+                if (i > 2000) { mn = std::min (mn, m); mx = std::max (mx, m); }
+            }
+            lo = std::min (lo, mx - mn); hi = std::max (hi, mx - mn);
+        }
+        check ((hi - lo) / hi < 1e-4, "nauha: hystereesin tulos ei riipu reunan kohdasta näytteiden välissä (vaihtelu)", (hi - lo) / hi);
+    }
     std::printf (fails ? "%d VIRHETTÄ\n" : "KAIKKI OK\n", fails);
     return fails ? 1 : 0;
 }

@@ -149,10 +149,15 @@ public:
             return (float) dc.process (dn.downsample (ya, yb));
         }
         double p, q;
+        // (tick-kutsut erillisinä lauseina: argumenttien laskentajärjestys ei ole määrätty)
         up4.upsample (a, p, q);
-        const double ra = dn4.downsample (self().tick (p + an.noise(), fmOct), self().tick (q + an.noise(), fmOct));
+        const double t0 = self().tick (p + an.noise(), fmOct);
+        const double t1 = self().tick (q + an.noise(), fmOct);
+        const double ra = dn4.downsample (t0, t1);
         up4.upsample (b, p, q);
-        const double rb = dn4.downsample (self().tick (p + an.noise(), fmOct), self().tick (q + an.noise(), fmOct));
+        const double t2 = self().tick (p + an.noise(), fmOct);
+        const double t3 = self().tick (q + an.noise(), fmOct);
+        const double rb = dn4.downsample (t2, t3);
         // yhden 2x-näytteen lisäviive, jotta kokonaisviive on kokonaisluku peruskellossa
         const double ya = hold4, yb = ra; hold4 = rb;
         return (float) dc.process (dn.downsample (ya, yb));

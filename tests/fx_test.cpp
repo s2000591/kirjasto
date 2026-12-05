@@ -112,6 +112,20 @@ int main()
         std::snprintf(buf, 96, "Ensemble: rajattu (huippu %.2f) ja leventää (L-R %.3f)", pk, d / 48000);
         check(fin && pk < 1.5 && d / 48000 > 0.02, buf);
     }
+    { // 5.12.2026: OversamplerX (2x / 4x / 8x) viive on tasan latency(); exciterin kuiva on kohdistettu; särö 8x
+        auto lat = [] (auto& o, int L) { double err = 0; for (int i = 0; i < 4000; ++i) { const double y = o.process(std::sin(2 * kPiFx * 500 * i / 48000.0), [] (double v) { return v; });
+            if (i > 300) err = std::max(err, std::abs(y - std::sin(2 * kPiFx * 500 * (i - L) / 48000.0))); } return err; };
+        kh::OversamplerX<2> o2; kh::OversamplerX<4> o4; kh::OversamplerX<8> o8;
+        check(lat(o2, 31) < 1e-4 && lat(o4, 37) < 1e-4 && lat(o8, 38) < 1e-4, "OversamplerX: viive 31 / 37 / 38 näytettä");
+        // tilallinen funktio saa näytteet aikajärjestyksessä (argumenttien laskentajärjestys ei saa vaikuttaa)
+        kh::OversamplerX<8> o; int n = 0; bool ordered = true; double prev = -1;
+        for (int i = 0; i < 100; ++i) o.process(0.0, [&] (double v) { const double id = n++; ordered &= id > prev; prev = id; return v; });
+        check(ordered && n == 800, "OversamplerX: 8 kutsua näytettä kohti järjestyksessä");
+        Exciter e; e.prepare(48000); e.set(1e-9, 3000); double err = 0;
+        for (int i = 0; i < 3000; ++i) { float l = (float) std::sin(i * 0.07), r = l; e.process(l, r); if (i > 200) err = std::max(err, (double) std::abs(l - std::sin((i - Exciter::latency()) * 0.07))); }
+        check(err < 1e-5 && Exciter::latency() == 37, "Exciter: kuiva viivästetty latency() näytettä");
+        check(Dist::kOs == 8 && Dist::latency() == 38, "Dist: 8x-ylinäytteistys, viive 38");
+    }
     std::printf(fails ? "%d VIRHETTÄ\n" : "KAIKKI OK\n", fails);
     return fails ? 1 : 0;
 }

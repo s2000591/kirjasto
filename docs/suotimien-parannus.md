@@ -17,11 +17,11 @@ Luvut ovat mittauksia, ei kuuntelua.
 
 | Suodin | Itseoskillointi, cutoff 10 kHz | Resonanssin huippu 300 Hz / 8 kHz | Laskostuminen 2,5 kHz | Laskostuminen 7 kHz | Kuorma % |
 |---|---|---|---|---|---|
-| IR3109 | ei -> 9664 Hz | +22,6 / +2,3 -> +24,5 / +23,8 dB (reso 0,8) | -106 -> -107 | -32 -> -42 | 0,9 -> 1,3 |
-| Polivoks | 5250 -> 8716 Hz | +19,2 / +19,0 -> +19,2 / +19,2 (reso 0,9) | -32 -> -37 | +13 -> +13 | 1,8 -> 1,3 |
-| Wasp | 7426 -> 9772 Hz | +20,6 / +20,5 -> +20,6 / +20,7 (reso 0,9) | -68 -> -67 | -35 -> -35 | 2,2 -> 1,4 |
-| Steiner-Parker | 9548 -> 10064 Hz | ennallaan | -73 -> -106 | -53 -> -50 | 1,8 -> 0,7 |
-| VCS3 | 10836 -> 9952 Hz | +7,7 / +7,7 -> +8,0 / +8,5 (reso 0,8) | -41 -> -38 | -20 -> -17 | 4,0 -> 2,3 |
+| IR3109 | ei -> 9664 Hz | -83 / -75 / -62 / -52 | -103 / -98 / -95 / -93 | -32 -> -42 | 0,9 -> 1,3 |
+| Polivoks | 5250 -> 8716 Hz | -104 / -75 / -56 / -35 | sama (aina 4x) | +13 -> +13 | 1,8 -> 1,3 |
+| Wasp | 7426 -> 9772 Hz | -82 / -67 / -68 / -60 | -94 / -75 / -76 / -74 | -35 -> -35 | 2,2 -> 1,4 |
+| Steiner-Parker | 9548 -> 10064 Hz | -103 / -98 / -91 / -66 | -104 / -101 / -102 / -96 | -53 -> -50 | 1,8 -> 0,7 |
+| VCS3 | 10836 -> 9952 Hz | -95 / -81 / -60 / -53 | sama (aina 4x) | -20 -> -17 | 4,0 -> 2,3 |
 
 Muut suotimet: ylinäytteistin paransi Katkarapua (7 kHz: -62 -> -78 dB) ja muutamaa muuta 3-6 dB (MS-20 OTA, Villapaita, Serge).
 
@@ -54,11 +54,11 @@ suhde harmoniseen alle 20 kHz:ssä (dB, pienempi = parempi). Sarakkeet: 277 Hz d
 
 | Suodin | Alkuperäinen | Nyt | Laatutila (4x kaikille) |
 |---|---|---|---|
-| Moog | -94 / -74 / -65 / -56 | -103 / -96 / -67 / -60 | -104 / -100 / -88 / -72 |
-| MS-20 | -103 / -96 / -94 / -69 | -103 / -98 / -97 / -75 | -104 / -100 / -100 / -93 |
-| MS-20 OTA | -103 / -83 / -75 / -55 | -103 / -97 / -84 / -55 | -105 / -100 / -91 / -62 |
+| Moog | -94 / -74 / -65 / -56 | -103 / -96 / -67 / -60 | -104 / -100 / -100 / -98 |
+| MS-20 | -103 / -96 / -94 / -69 | -103 / -98 / -97 / -75 | -104 / -100 / -100 / -97 |
+| MS-20 OTA | -103 / -83 / -75 / -55 | -103 / -97 / -84 / -55 | -105 / -100 / -99 / -89 |
 | IR3109 | -80 / -67 / -56 / -46 | -83 / -75 / -62 / -52 | -101 / -88 / -71 / -61 |
-| MRG LPF/a | -97 / -78 / -62 / -53 | -101 / -91 / -63 / -54 | -104 / -99 / -85 / -69 |
+| MRG LPF/a | -97 / -78 / -62 / -53 | -101 / -91 / -63 / -54 | -104 / -100 / -96 / -91 |
 | Polivoks | -68 / -42 / -38 / -24 | -104 / -69 / -53 / -34 | sama (aina 4x) |
 | Wasp | -78 / -65 / -63 / -56 | -82 / -67 / -68 / -60 | -93 / -72 / -75 / -66 |
 | Steiner-Parker | -103 / -86 / -82 / -63 | -103 / -98 / -91 / -66 | -104 / -101 / -94 / -67 |
@@ -77,8 +77,44 @@ Mitä tehtiin:
   (-68 dB matalalla sahalla, kun pehmeä polvi antaa -98), peruttu. 7 kHz:n sinitestin roska ei ollut laskostumista vaan
   rele-silmukan aliharmoninen lukkiutuminen (1 kHz = 7 kHz / 7), joka heikkenee vasta hyvin korkealla kellolla; sellaista
   tuloa ei musiikissa ole.
-- **VCS3**: yksi ratkaisukierros 4x-kellossa ei riitä (-55 dB), kaksi tarvitaan. Kuorma on nyt sama kuin alkuperäisessä
-  (4,0 %), mutta laskostuminen 15-26 dB pienempi ja viritys osuu.
+- **VCS3**: yksi ratkaisukierros 4x-kellossa on kovalla drivella 8-13 dB huonompi, joten kierroksia on kaksi. Kuorma on nyt sama kuin alkuperäisessä
+  (4,0 %), mutta laskostuminen 20-35 dB pienempi ja viritys osuu.
 
 Kuorma nyt (48 kHz, % yhtä instanssia kohti): Moog 0,7, SEM 0,3, MS-20 2,0, IR3109 1,4, Polivoks 2,5, Wasp 1,6,
 Steiner-Parker 0,8, VCS3 4,0, Z-plane 0,4, Serge 0,5, MS-20 OTA 2,2, MRG LPF/a 1,2.
+
+Huom: commitissa 3717c5a 4x-polussa oli virhe (kaksi tick-kutsua funktion argumentteina, jolloin laskentajärjestys ei
+ollut määrätty ja näytteet menivät ytimeen väärässä järjestyksessä). Korjattu seuraavassa commitissa; yllä olevat luvut
+ovat korjatusta versiosta.
+
+## Efektit (5.12.2026)
+
+Sama sahatesti (amplitudi 0,5), epäharmoninen / harmoninen dB. Sarakkeet: 277 Hz määrä 0,4 / 1245 Hz määrä 0,4 /
+1245 Hz määrä 0,8.
+
+| Efekti | Ennen | Nyt | Muutos |
+|---|---|---|---|
+| `Dist` RAT | -61 / -53 / -31 | -104 / -104 / -45 | 2x -> 8x |
+| `Dist` Overdrive | -40 / -36 / -34 | -76 / -62 / -48 | |
+| `Dist` Fuzz | -28 / -26 / -25 | -43 / -39 / -38 | |
+| `Dist` Taittaja | -79 / -72 / -19 | -105 / -110 / -102 | |
+| `Dist` TS808 | -44 / -38 / -36 | -77 / -66 / -58 | |
+| `Dist` Big Muff | -34 / -31 / -29 | -47 / -45 / -43 | |
+| `Dist` DS-1 | -30 / -28 / -26 | -43 / -42 / -40 | |
+| `Dist` Distortion+ | -47 / -41 / -35 | -99 / -93 / -65 | |
+| `Dist` Fuzz Face | -39 / -32 / -30 | -56 / -48 / -46 | |
+| `Dist` Octavia | -41 / -35 / -34 | -62 / -56 / -45 | |
+| `Dist` HM-2 | -39 / -36 / -34 | -53 / -51 / -49 | |
+| `Dist` Klon | -41 / -35 / -29 | -64 / -57 / -44 | |
+| `Saturaatio` Nauha | -28 / -19 / -10 | -52 / -43 / -36 | hystereesin osa-askeleet |
+| `Exciter` | -41 / -34 / -29 | -105 / -105 / -81 | epälineaarisuus 4x, kuiva viivästetty |
+
+- **`Dist`**: 8x-ylinäytteistys (`OversamplerX<8>`), viive 38 näytettä (ennen 15). Kuorma 0,2-1,2 % -> 0,5-4,6 % (HM-2 raskain);
+  yksi instanssi pluginia kohti. Kovat leikkurit (Fuzz, Big Muff, DS-1) jäävät -40 dB:n tuntumaan: lähes kanttiaallon
+  yläsävelet vaimenevat hitaasti, ja siihen auttaisi vain ADAA tai vielä korkeampi kerroin. Bittimurska laskostuu tarkoituksella.
+- **Nauha** (Jiles-Atherton): iso H:n muutos yhdellä näytteellä (sahan reuna) jaetaan osa-askeliin (enintään 16). Ennen
+  virhe riippui reunan kohdasta näytteiden välissä ja kuului aliharmonisena rahinana (89 Hz 277 Hz:n sahalla).
+  Kuorma 2,7 -> 3,8 % (stereo).
+- **Exciter**: viive 37 näytettä (ennen 0).
+- Putki, Muuntaja ja Konsoli olivat kunnossa (-65...-108 dB).
+- Ei käyty läpi: viiveet ja kaiut (pääosin lineaarisia), modulaatioefektit, kompressorit, Muotoilija, spektriefektit.

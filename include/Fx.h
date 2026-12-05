@@ -17,6 +17,10 @@
 #include <vector>
 #include "KhFilters.h"
 
+#ifndef KFX_DIST_OS
+#define KFX_DIST_OS 8
+#endif
+
 namespace kfx
 {
 constexpr double kPiFx = 3.14159265358979323846;
@@ -106,8 +110,8 @@ class Dist
 public:
     void prepare(double fs)
     {
-        fsBase = fs; fs2 = 2.0 * fs;
-        osU = {}; osD = {};
+        fsBase = fs; fs2 = kOs * fs;
+        os.reset();
         hp1 = hp2 = lpBw = lpTone = 0.0; hp1x = hp2x = 0.0;
         dc.prepare(fs);
         band.reset(); odHp.reset(); fzHp = {}; fzLo = {}; fzHi = {}; toneLp = {};
@@ -115,7 +119,10 @@ public:
         pd = {};
         set(dist, tone, mix, type, bandHz, focus);
     }
-    static constexpr int latency() { return kh::Oversampler2x::latency(); }
+    // Ylinäytteistys 8x (ennen 5.12.2026: 2x). Kovat diodileikkurit ja suuri vahvistus tuottavat yläsäveliä, jotka
+    // 2x:llä laskostuivat kuuluvasti jo matalilla nuoteilla (esim. Fuzz -28 dB, DS-1 -30 dB 277 Hz:n sahalla).
+    static constexpr int kOs = KFX_DIST_OS;
+    static constexpr int latency() { return kh::OversamplerX<kOs>::latency(); }
 
     void set(double distAmt, double toneAmt, double mixAmt, int t, double bandFreq, double focusAmt)
     {
@@ -142,10 +149,7 @@ public:
 
     float process(float x)
     {
-        double a, b;
-        osU.upsample(x, a, b);
-        const double ya = tick(a), yb = tick(b);
-        return (float)dc.process(osD.downsample(ya, yb));
+        return (float)dc.process(os.process(x, [this](double v) { return tick(v); }));
     }
 
 private:
@@ -155,7 +159,7 @@ private:
     double gain = 1.0, makeup = 0.5;
     double aHp1 = 0.99, aHp2 = 0.9, aBw = 0.5, aTone = 0.5;
     double hp1 = 0, hp2 = 0, hp1x = 0, hp2x = 0, lpBw = 0, lpTone = 0;
-    kh::Oversampler2x osU, osD;
+    kh::OversamplerX<kOs> os;
     kh::DcBlock dc;
     Svf band, odHp;
     Lp1 fzHp, fzLo, fzHi, toneLp;
@@ -613,6 +617,10 @@ class Exciter
 {
 public:
     void prepare (double fs_) { fs = fs_; for (auto& c : ch) c = {}; set (amount, freq); }
+    // Epälineaarisuus lasketaan 4x-ylinäytteistettynä (ennen 5.12.2026 peruskellossa: yläsävelet syntyvät 3 kHz:n
+    // yläpuolisesta äänestä, joten ne laskostuivat lähes kokonaan, -41 dB 277 Hz:n sahalla). Kuiva viivästetään saman
+    // verran, joten efektin viive on latency() näytettä (ennen 0).
+    static constexpr int latency() { return kh::OversamplerX<4>::latency(); }
     void set (double amt, double hz = 3000.0)
     {
         amount = std::clamp (amt, 0.0, 1.0); freq = hz;
@@ -624,7 +632,7 @@ public:
         l = (float) tick (ch[0], l); r = (float) tick (ch[1], r);
     }
 private:
-    struct Chan { Lp1 hp1, hp2, hp3, lp; };
+    struct Chan { Lp1 hp1, hp2, hp3, lp; kh::OversamplerX<4> os; std::array<double, 64> dry {}; int dp = 0; };
     double fs = 48000, amount = 0, freq = 3000;
     Chan ch[2];
     double tick (Chan& c, double x)
@@ -632,10 +640,14 @@ private:
         double h = x - c.hp1.tick(x);
         h = h - c.hp2.tick(h);                              // 12 dB/okt ylipäästö
         const double d = 4.0 + 20.0 * amount;
-        double y = std::tanh (d * h + 0.3 * d * h * h) / d * 3.0; // epäsymmetrinen: parilliset + parittomat
+        // epäsymmetrinen: parilliset + parittomat
+        double y = c.os.process (h, [d] (double v) { return std::tanh (d * v + 0.3 * d * v * v) / d * 3.0; });
         y = y - c.hp3.tick(y);                               // tasavirta ja alapää pois
         y = c.lp.tick(y);
-        return x + amount * 2.5 * y;
+        c.dry[(size_t) c.dp] = x;
+        c.dp = (c.dp + 1) & 63;
+        const double xd = c.dry[(size_t) ((c.dp - 1 - latency()) & 63)];
+        return xd + amount * 2.5 * y;
     }
 };
 
