@@ -117,7 +117,7 @@ int main(int argc, char** argv)
     using namespace kh;
     // 1) acid-linja jokaisen suotimen läpi (reso 0.8, drive 0.35)
     const char* file[] = { "c01_moog", "c02_sem", "c03_ms20", "c04_ir3109", "c05_polivoks", "c06_wasp", "c07_steiner_parker", "c08_vcs3", "c09_zplane", "c10_serge" };
-    for (int t = 0; t < cClassicCount; ++t)
+    for (int t = 0; t <= cSerge; ++t)   // c01-c10; uudemmat tyypit (MS-20 OTA, MRG LPF/a) ovat erikoisdemoissa
     {
         auto f = std::make_shared<ClassicFilter>(); f->prepare(FS, 11); f->setType(t);
         const int mode = t == cSerge ? 1 : 0;
@@ -132,6 +132,16 @@ int main(int argc, char** argv)
         auto f = std::make_shared<Korg35>(); f->prepare(FS, 3);
         auto b = acidLine([f](float x, double cut, double tt) { f->setCutoff(cut); f->setResonance(0.6 + 0.42 * tt / 8.0); f->setDrive(0.6); return f->process(x); }, 8.0);
         writeWav(dir + "/c11_ms20_kirkuu.wav", b);
+    }
+    {   // MRG LPF/a: sama acid-linja kuin c01-c10 (reso 0,8, GAIN 0,35)
+        auto f = std::make_shared<MrgLpfA>(); f->prepare(FS, 11); f->setAnalog(0.6);
+        auto b = acidLine([f](float x, double cut, double) { f->setCutoff(cut); f->setResonance(0.8); f->setDrive(0.35); return f->process(2.0f * x); }, 8.0);
+        writeWav(dir + "/c19_mrg_lpfa_acid.wav", b);
+    }
+    {   // MRG LPF/a: GAIN nousee nollasta täysille: ohut ja piikikäs -> basso palaa, taso lukittuu, resonanssi loivenee
+        auto f = std::make_shared<MrgLpfA>(); f->prepare(FS, 11); f->setAnalog(0.6);
+        Buf b = acidLine([f](float x, double cut, double tt) { f->setCutoff(cut); f->setResonance(0.85); f->setDrive(std::min(1.0, tt / 10.0)); return f->process(2.0f * x); }, 12.0);
+        writeWav(dir + "/c20_mrg_lpfa_gain.wav", b);
     }
     {   // Polivoks: ryskäävä resonanssi ja kova drive
         auto f = std::make_shared<Polivoks>(); f->prepare(FS, 5);

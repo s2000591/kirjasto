@@ -92,6 +92,46 @@ int main()
             double e = 0; for (int i = 0; i < 48000; ++i) { const float v = f.process(0.0f); if (i > 4800) e += v * v; } return 10 * std::log10(e / 43200 + 1e-20); };
         check(noise(0) > noise(1) + 5.0 && noise(0) < -60.0, "MS-20: K35 kohisee enemmän kuin OTA (" + std::to_string(noise(0)) + " / " + std::to_string(noise(1)) + " dB)");
     }
+    { // MRG LPF/a (5.12.2026, mitattu demovideosta): loiva polvi (yksi napa kauempana), ei bassokompensaatiota,
+      // GAIN kyllästää tuloasteen (taso lukittuu, basso palaa), epäsymmetrinen kyllästys
+        auto sine = [] (double freq, double res, double drive, double amp, double& h2Db)
+        {
+            MrgLpfA f; f.prepare(FS, 5); f.setAnalog(0.0); f.setCutoff(1000); f.setResonance(res); f.setDrive(drive);
+            const int N = 48000; std::vector<double> y((size_t)N);
+            for (int i = 0; i < N; ++i) y[(size_t)i] = f.process((float)(amp * std::sin(2 * kPi * freq * i / FS)));
+            auto tone = [&](double fr) { double re = 0, im = 0; for (int i = N / 2; i < N; ++i) { re += y[(size_t)i] * std::cos(2 * kPi * fr * i / FS); im += y[(size_t)i] * std::sin(2 * kPi * fr * i / FS); } return 2.0 * std::sqrt(re * re + im * im) / (N / 2); };
+            h2Db = 20 * std::log10(tone(2 * freq) / (tone(freq) + 1e-12) + 1e-12);
+            return 20 * std::log10(tone(freq) / amp + 1e-12);
+        };
+        double h2;
+        // navat 1000 / 1,183 = 845 Hz (x3) ja 1690 Hz: cutoffin kohdalla -12,7 dB, oktaavi ylempänä -28,4 dB
+        const double g1k = sine(1000, 0.0, 0.0, 0.05, h2), g2k = sine(2000, 0.0, 0.0, 0.05, h2), g420 = sine(422.5, 0.0, 0.0, 0.05, h2);
+        check(std::abs(g1k + 12.7) < 0.7 && std::abs(g2k + 28.4) < 1.0 && std::abs(g420 + 3.0) < 0.6,
+              "MRG LPF/a: 3 + 1 napaa (1 kHz " + std::to_string(g1k) + ", 2 kHz " + std::to_string(g2k) + ", 422 Hz " + std::to_string(g420) + " dB)");
+        const double b0 = sine(60, 0.0, 0.0, 0.3, h2), bR = sine(60, 0.76, 0.0, 0.3, h2), bRD = sine(60, 0.76, 1.0, 1.0, h2);
+        check(std::abs(b0) < 0.5 && std::abs(bR + 13.0) < 1.5, "MRG LPF/a: resonanssi laskee päästökaistaa, ei kompensaatiota (" + std::to_string(bR) + " dB, mitattu noin -13)");
+        // nimellistasolla (huippu 1) suhteessa samaan GAINiin ilman resonanssia: basso palaa, kun tuloaste kyllästyy
+        const double bD = sine(60, 0.0, 1.0, 1.0, h2);
+        check(bRD - bD > -6.0, "MRG LPF/a: GAIN tuo basson takaisin (resonanssin häviö " + std::to_string(bRD - bD) + " dB, mitattu noin -4)");
+        double h2c, h2d; sine(100, 0.0, 0.0, 0.5, h2c); sine(100, 0.0, 1.0, 0.5, h2d);
+        check(h2d > -30.0 && h2d > h2c + 6.0, "MRG LPF/a: epäsymmetrinen kyllästys tekee parillisia harmonisia (2. harmoninen " + std::to_string(h2c) + " -> " + std::to_string(h2d) + " dB)");
+        auto sawRms = [] (double res, double drive, double cut)
+        {
+            MrgLpfA f; f.prepare(FS, 5); f.setAnalog(0.0); f.setCutoff(cut); f.setResonance(res); f.setDrive(drive);
+            const int N = 48000; double ph = 0, e = 0; const double f0 = 141.0;
+            for (int i = 0; i < N; ++i)
+            {
+                double x = 0; for (int k = 1; k * f0 < 20000; ++k) x += std::sin(2 * kPi * k * ph) / k;
+                ph += f0 / FS; ph -= std::floor(ph);
+                const double y = f.process((float)(2.0 / kPi * x)); if (i >= N / 2) e += y * y;
+            }
+            return 10 * std::log10(e / (N / 2) + 1e-20);
+        };
+        const double clean = sawRms(0.0, 0.0, 3500), hot = sawRms(0.0, 1.0, 3500), hotRes = sawRms(0.8, 1.0, 3500), cleanRes = sawRms(0.76, 0.0, 3500);
+        check(hot - clean > 2.0 && hot - clean < 8.0 && hotRes - clean > -3.0 && cleanRes - clean < -7.0,
+              "MRG LPF/a: taso lukittuu kovalla GAINilla (saha: +" + std::to_string(hot - clean) + " dB, resonanssilla " + std::to_string(hotRes - clean)
+              + " dB; ilman GAINia resonanssilla " + std::to_string(cleanRes - clean) + " dB, mitattu noin -9)");
+    }
     { // analogisuus: eri siemenet = eri yksilöt; analogisuus 0 = käytännössä samat
         auto diff = [](double analog) {
             MoogLadder a, b; a.prepare(FS, 1); b.prepare(FS, 2);

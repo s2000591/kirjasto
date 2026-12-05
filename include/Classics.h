@@ -8,6 +8,8 @@
 //                  rosoinen purske, kun resonanssi osuu mataliin harmonisiin). Viritetty äänitteestä
 //   Ir3109         Roland IR3109 (Jupiter-8, Juno-106): OTA-porras, tanh erotuksesta, osittainen
 //                  bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa
+//   MrgLpfA        MRG Synthesizers MRG LPF/a (AS3320): "18 dB + 6 dB", yksi napa kauempana; ei
+//                  bassokompensaatiota, tuloaste kyllästyy nopeasti (GAIN): hapan. Mitattu demovideosta
 //   Polivoks       Polivoks (1982): operaatiovahvistinintegraattorit, joiden nopeus on rajallinen
 //                  (slew) ja jotka törmäävät käyttöjännitteeseen: resonanssi rämisee ja ryskää
 //   Wasp           EDP Wasp: CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen
@@ -326,6 +328,78 @@ public:
 private:
     std::array<double, 4> y {};
     double fb = 0;
+};
+
+// ---------------------------------------------------------------------------
+// MRG Synthesizers MRG LPF/a: AS3320 (CEM3320-klooni), "18 dB + 6 dB": kolme napaa samassa kohdassa ja neljäs
+// siirretty kauemmas. Ilman resonanssia polvi on loivempi kuin 24 dB:n portaassa, ja resonanssi tarvitsee enemmän
+// takaisinkytkentää ja soi napojen yläpuolella. GAIN-säädin (setDrive) ajaa tuloasteen kyllästymään nopeasti.
+//
+// Mitattu 5.12.2026 demovideon äänestä (saha-bassolinja, 3 min 45 s; ei erillisiä testisignaaleja, joten luvut ovat
+// sovituksia nuotti kerrallaan, virhe noin 1 dB):
+//   * lähde on saha (harmoniset 1/n); malli H = G / (1 + k G), G = 1 / ((1+s)^3 (1+s/a)) sopii ~1,1 dB:n tarkkuudella
+//   * resonanssia ei kompensoida: tulon taso pysyy samana (-26 dB), kun k nousee 0 -> 3,6, eli päästökaista laskee
+//     1 / (1 + k) (mitattu kokonaistaso -9 dB, kun resonanssi nostettiin). Basso siis ohenee resonanssilla matalalla GAINilla
+//   * kovalla GAINilla lähtötaso lukittuu: RMS on resonanssin kanssa noin 3,5 dB ja ilman sitä noin 7 dB puhtaan sahan
+//     yläpuolella, ja päästökaistan lasku kutistuu noin 13 dB:stä noin 4 dB:iin: tuloaste kyllästyy, jolloin
+//     takaisinkytkentä ei enää pysty vähentämään signaalia. Resonanssi kuuluu yhä mutta loivempana
+//   * kyllästys on epäsymmetrinen (toinen puoli tasoittuu aiemmin): parillisia harmonisia
+//   * EI mitattavissa äänitteestä: neljännen navan etäisyys a. Sovitusvirhe on sama a = 1..30 (ero < 0,1 dB). Heikko
+//     vihje a = 1,5..2: sillä cutoff ja tulon taso pysyvät samoina, kun resonanssi nostetaan koskematta cutoffiin.
+//     Valittu a = 2 (oktaavi). Jos piirikaavio löytyy, vaihda kFar
+// Rakenne: neljä TPT-astetta, viiveetön silmukka; ainoa epälineaarisuus on tuloasteessa (tulo - k * lähtö), ratkaistaan
+// Newtonilla (yksi tuntematon: lähtö). setCutoff = resonanssin taajuus (navat ovat 1 / 1,183 siitä), joten
+// itseoskillointi soi cutoffin kohdalla.
+class MrgLpfA : public ClassicBase<MrgLpfA>
+{
+public:
+    static constexpr double kFar = 2.0;      // neljännen navan suhde kolmeen muuhun
+    static constexpr double kRing = 1.183;   // resonanssin taajuus / napataajuus, kun kFar = 2 (3 atan w + atan w/2 = pi)
+    static constexpr double kCrit = 4.32;    // itseoskilloinnin raja, kun kFar = 2
+    void coreReset() { z.fill (0); yPrev = 0; }
+    double tick (double x, double fmOct)
+    {
+        const double fp = fcNow (fmOct) / kRing;
+        // kaksi tania neljän sijaan: kaukaisen navan g saadaan kaksinkertaisen kulman kaavasta, kun se mahtuu alle 0,45 fs
+        const double g0 = an::gOf (fp, fs2);
+        const double gF = fp * kFar < 0.40 * fs2 ? 2.0 * g0 / (1.0 - g0 * g0) : an::gOf (fp * kFar, fs2);
+        double G[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            const double g = (i == 3 ? gF : g0) * an.mis[(size_t) i];
+            G[i] = g / (1.0 + g);
+        }
+        // y4 = Gam u + S
+        const double Gam = G[0] * G[1] * G[2] * G[3];
+        const double S = G[3] * (G[2] * (G[1] * (1.0 - G[0]) * z[0] + (1.0 - G[1]) * z[1]) + (1.0 - G[2]) * z[2]) + (1.0 - G[3]) * z[3];
+        const double k = kCrit * 1.07 * res;                 // itseoskilloi noin 0,93:sta ylöspäin
+        const double in = x * std::exp2 (3.2 * drive);       // GAIN: jopa +19 dB, kyllästyy nopeasti
+        double y = yPrev;
+        for (int it = 0; it < 2; ++it)
+        {
+            double d; const double u = sat (in - k * y, d);
+            y -= (y - Gam * u - S) / (1.0 + Gam * k * d);
+        }
+        yPrev = y;
+        double d; double v = sat (in - k * y, d);
+        for (int i = 0; i < 4; ++i)
+        {
+            const double o = G[i] * v + (1.0 - G[i]) * z[(size_t) i];
+            z[(size_t) i] = 2.0 * o - z[(size_t) i];
+            v = o;
+        }
+        return v / (1.0 + 0.9 * drive);
+    }
+private:
+    // tuloaste: epäsymmetrinen pehmeä kyllästys (kulmakerroin 1 nollassa molemmin puolin); sahan huippu 1 mahtuu lähes puhtaana
+    static double sat (double v, double& d)
+    {
+        const double th = v >= 0.0 ? 1.6 : 2.2, t = std::tanh (v / th);
+        d = 1.0 - t * t;
+        return th * t;
+    }
+    std::array<double, 4> z {};
+    double yPrev = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -653,11 +727,11 @@ private:
 
 // ---------------------------------------------------------------------------
 // Kaikki klassikot yhden tyyppivalitsimen takana (järjestys pysyvä: uudet loppuun)
-// cMs20 = MS-20:n vanhempi Korg35-suodin, cMs20Ota = uudempi OTA-suodin (lisätty loppuun: vanhat numerot pysyvät)
-enum ClassicType { cMoog = 0, cSem, cMs20, cIr3109, cPolivoks, cWasp, cSteiner, cVcs3, cZPlane, cSerge, cMs20Ota, cClassicCount };
+// cMs20 = MS-20:n vanhempi Korg35-suodin, cMs20Ota = uudempi OTA-suodin, cMrgLpfA = MRG LPF/a (lisätty loppuun: vanhat numerot pysyvät)
+enum ClassicType { cMoog = 0, cSem, cMs20, cIr3109, cPolivoks, cWasp, cSteiner, cVcs3, cZPlane, cSerge, cMs20Ota, cMrgLpfA, cClassicCount };
 inline const char* classicName (int t)
 {
-    static const char* n[] = { "Moog", "SEM", "MS-20", "IR3109", "Polivoks", "Wasp", "Steiner-Parker", "VCS3", "Z-plane", "Serge VCFQ", "MS-20 OTA" };
+    static const char* n[] = { "Moog", "SEM", "MS-20", "IR3109", "Polivoks", "Wasp", "Steiner-Parker", "VCS3", "Z-plane", "Serge VCFQ", "MS-20 OTA", "MRG LPF/a" };
     return (t >= 0 && t < cClassicCount) ? n[t] : "?";
 }
 
@@ -670,8 +744,9 @@ public:
         pol.prepare (fs, seed); wasp.prepare (fs, seed); sp.prepare (fs, seed); vcs.prepare (fs, seed);
         zp.prepare (fs, seed); serge.prepare (fs, seed);
         ms20o.prepare (fs, seed); ms20o.setVariant (1);
+        mrg.prepare (fs, seed);
     }
-    void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); ms20o.reset(); }
+    void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); ms20o.reset(); mrg.reset(); }
     void setType (int t) { if (t != type) { type = std::clamp (t, 0, (int) cClassicCount - 1); reset(); } }
     int getType() const { return type; }
     // kaikki asetukset kerralla; mode tulkitaan suodinkohtaisesti, morph = SEM:n LP-lovi-HP ja Z-planen morph
@@ -690,6 +765,7 @@ public:
             case cVcs3: apply (vcs); break;
             case cZPlane: apply (zp); zp.setMorph (morph); break;
             case cMs20Ota: apply (ms20o); break;
+            case cMrgLpfA: apply (mrg); break;
             default: apply (serge); break;
         }
     }
@@ -707,6 +783,7 @@ public:
             case cVcs3: return vcs.process (x, fmOct);
             case cZPlane: return zp.process (x, fmOct);
             case cMs20Ota: return ms20o.process (x, fmOct);
+            case cMrgLpfA: return mrg.process (x, fmOct);
             default: return serge.process (x, fmOct);
         }
     }
@@ -716,6 +793,6 @@ public:
 
 private:
     int type = cMoog;
-    MoogLadder moog; SemSvf sem; Korg35 ms20; Ir3109 ir; Polivoks pol; Wasp wasp; SteinerParker sp; Vcs3 vcs; ZPlane zp; SergeVcfq serge; Korg35 ms20o;
+    MoogLadder moog; SemSvf sem; Korg35 ms20; Ir3109 ir; Polivoks pol; Wasp wasp; SteinerParker sp; Vcs3 vcs; ZPlane zp; SergeVcfq serge; Korg35 ms20o; MrgLpfA mrg;
 };
 } // namespace kh

@@ -161,6 +161,7 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 | `kh::SemSvf` | Oberheim SEM | 12 dB tilamuuttuja, jatkuva LP → lovi → HP (`setMorph`), BP (`setMode(200)`). Pehmeä, ei kirku eikä itseoskilloi |
 | `kh::Korg35` | Korg MS-20 | Sallen–Key, rajoitin takaisinkytkennässä (signaalitie lineaarinen, joten resonanssi säilyy kovallakin tulolla). LP (0) ja HP (1). `setVariant(0)` = vanhempi Korg35 (pehmeä rajoitus, kohisee), `setVariant(1)` = uudempi OTA (resonanssi noin 5 dB kovempi, lähtöaste leikkaa rosoisesti, kun resonanssi osuu mataliin harmonisiin). `ClassicFilter`issa tyypit `cMs20` ja `cMs20Ota`. Viritetty 4.12.2026 äänitteestä, jossa samat nuotit soivat kummallakin suotimella: resonoivan harmonisen vahvistus ja kyllästystaso osuvat muutaman dB:n sisään. Nimellistaso: tulon huippu noin 1 |
 | `kh::Ir3109` | Roland Jupiter-8 / Juno-106 | OTA-porras (tanh erotuksesta), osittainen bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa |
+| `kh::MrgLpfA` | MRG Synthesizers MRG LPF/a (AS3320) | "18 dB + 6 dB": kolme napaa samassa kohdassa ja neljäs oktaavin ylempänä, joten polvi on loivempi kuin 24 dB:n portaassa. Ei bassokompensaatiota: resonanssi laskee päästökaistaa (noin −13 dB demon asetuksella). `setDrive` = moduulin GAIN: tuloaste kyllästyy nopeasti ja epäsymmetrisesti, jolloin lähtötaso lukittuu, basso palaa ja resonanssi loivenee. `setCutoff` = resonanssin taajuus, itseoskilloi noin resonanssista 0,93 ylöspäin. `ClassicFilter`issa tyyppi `cMrgLpfA`. Mitattu 5.12.2026 demovideon äänestä (saha-bassolinja, sovitus nuotti kerrallaan, virhe noin 1 dB). Neljännen navan etäisyyttä ei voinut mitata äänitteestä (sovitusvirhe sama suhteilla 1–30), joten oktaavi on perusteltu arvaus: vakio `kFar`. Nimellistaso: tulon huippu noin 1 |
 | `kh::Polivoks` | Polivoks (1982) | Operaatiovahvistinintegraattorit, joiden nopeus on rajallinen ja jotka törmäävät kiskoihin: resonanssi rämisee ja ryskää. LP (0), BP (1) |
 | `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi |
 | `kh::SteinerParker` | Steiner-Parker Synthacon | Diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen: aggressiivinen, kirkuva itseoskillointi. LP/BP/HP |
@@ -180,7 +181,7 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 cutoff-FM toimii kaikissa.
 
 Mitattu (testi `tests/classics_test.cpp`): itseoskillointi osuu cutofflin 1000 Hz:ssä Moog 1000,
-MS-20 1000, IR3109 1002, Polivoks 994, Steiner-Parker 976, VCS3 1012 ja Wasp 928 Hz. Suoritinkuorma
+MS-20 1000, IR3109 1002, MRG LPF/a 1000, Polivoks 994, Steiner-Parker 976, VCS3 1012 ja Wasp 928 Hz. Suoritinkuorma
 on 0,2–3 % instanssia kohti (48 kHz).
 
 ## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)
@@ -1055,6 +1056,8 @@ Polivoks, Wasp, Steiner-Parker, VCS3, Z-plane (morph liukuu), Serge (LP).
 | `c16_mutron_autowah.mp3` | Verhonseuraaja + Steiner-Parker BP: autowah |
 | `c17_moog_audio_fm.mp3` | Moogin cutoffia moduloidaan nuotin taajuudella |
 | `c18_vcs3_avaruus.mp3` | VCS3 itseoskilloi ja ajelehtii |
+| `c19_mrg_lpfa_acid.mp3` | MRG LPF/a, sama acid-linja kuin `c01`–`c10` (reso 0,8, GAIN 0,35) |
+| `c20_mrg_lpfa_gain.mp3` | MRG LPF/a, reso 0,85, GAIN nousee nollasta täysille 10 sekunnissa: ohut ja piikikäs → basso palaa ja taso lukittuu |
 | `z01_vesipisara.mp3` | Z-plane Vesipisara: kohinaiskut, morph laskee jokaisella iskulla |
 | `z02_metallikello.mp3` | Z-plane Metallikello: epäharmoniset piikit liukuvat padilla |
 | `z03_dissonanssi.mp3` | Z-plane Dissonanssi: tasaisesta riitasointuun ja takaisin |
