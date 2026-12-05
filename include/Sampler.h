@@ -465,7 +465,9 @@ class Voice
 public:
     void prepare (double sampleRate) { fs = sampleRate; on = false; (void) SincTable::get(); }
     bool active() const { return on; }
-    void release() { if (on && fadeStep == 0) fadeStep = 1.0 / (0.005 * fs); }
+    // häivytys ja sammutus (choke, saman äänen uusi isku). sec = häivytysaika (oletus 5 ms). Pidempi kutsu ei
+    // hidasta jo alkanutta lyhyempää häivytystä, mutta lyhyempi nopeuttaa pidempää (esim. choke 300 ms + uusi isku).
+    void release (double sec = 0.005) { if (on) fadeStep = std::max (fadeStep, 1.0 / (std::max (0.001, sec) * fs)); }
 
     void trigger (const SampleData* d, const Params& prm)
     {

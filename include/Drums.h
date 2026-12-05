@@ -742,7 +742,8 @@ public:
     // soittonopeus (1 = ROM-taajuus): 909:n TUNE. Ei rakenna ROMia uudelleen.
     void setSpeed (double ratio) { speed = std::clamp (ratio, 0.25, 4.0); setStep(); }
     void trigger (float velocity = 1.0f) { playing = ! rom.empty(); pos = 0; romGain = 1.0; vca = velocity; vel = velocity; setDecay (vcaSec, lin); }
-    void choke() { lin = false; vr = std::min (vr, std::exp (-6.9078 / (0.01 * fs))); }
+    // katkaisu: taso -60 dB:iin sec sekunnissa (oletus 10 ms). Ei hidasta jo nopeampaa vaimenemista.
+    void choke (double sec = 0.01) { lin = false; vr = std::min (vr, std::exp (-6.9078 / (std::max (0.001, sec) * fs))); }
     bool active() const { return playing || std::abs (last) > 1e-6; }
     double romSeconds() const { return rate > 0 ? (double) rom.size() / rate : 0.0; }
     const std::vector<float>& romData() const { return rom; }
