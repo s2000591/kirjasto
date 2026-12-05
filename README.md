@@ -160,12 +160,12 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 | `kh::MoogLadder` | Moog-transistoriporras | Huovilaisen epälineaarinen malli: 24 dB/okt, tanh jokaisessa asteessa, puolen näytteen takaisinkytkentä. Basso ohenee resolla, lämmin ja tukeva |
 | `kh::SemSvf` | Oberheim SEM | 12 dB tilamuuttuja, jatkuva LP → lovi → HP (`setMorph`), BP (`setMode(200)`). Pehmeä, ei kirku eikä itseoskilloi |
 | `kh::Korg35` | Korg MS-20 | Sallen–Key, rajoitin takaisinkytkennässä (signaalitie lineaarinen, joten resonanssi säilyy kovallakin tulolla). LP (0) ja HP (1). `setVariant(0)` = vanhempi Korg35 (pehmeä rajoitus, kohisee), `setVariant(1)` = uudempi OTA (resonanssi noin 5 dB kovempi, lähtöaste leikkaa rosoisesti, kun resonanssi osuu mataliin harmonisiin). `ClassicFilter`issa tyypit `cMs20` ja `cMs20Ota`. Viritetty 4.12.2026 äänitteestä, jossa samat nuotit soivat kummallakin suotimella: resonoivan harmonisen vahvistus ja kyllästystaso osuvat muutaman dB:n sisään. Nimellistaso: tulon huippu noin 1 |
-| `kh::Ir3109` | Roland Jupiter-8 / Juno-106 | OTA-porras (tanh erotuksesta), osittainen bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa |
+| `kh::Ir3109` | Roland Jupiter-8 / Juno-106 | OTA-porras (tanh erotuksesta), osittainen bassokompensaatio: silkkinen, basso säilyy paremmin kuin Moogissa. Versio 2 (5.12.2026): viiveetön rakenne, joten resonanssi ja viritys pysyvät koko alueella ja suodin itseoskilloi 16 kHz:iin asti (ennen resonanssi hiipui cutoffin noustessa) |
 | `kh::MrgLpfA` | MRG Synthesizers MRG LPF/a (AS3320) | "18 dB + 6 dB": kolme napaa samassa kohdassa ja neljäs oktaavin ylempänä, joten polvi on loivempi kuin 24 dB:n portaassa. Ei bassokompensaatiota: resonanssi laskee päästökaistaa (noin −13 dB demon asetuksella). `setDrive` = moduulin GAIN: tuloaste kyllästyy nopeasti ja epäsymmetrisesti, jolloin lähtötaso lukittuu, basso palaa ja resonanssi loivenee. `setCutoff` = resonanssin taajuus, itseoskilloi noin resonanssista 0,93 ylöspäin. `ClassicFilter`issa tyyppi `cMrgLpfA`. Mitattu 5.12.2026 demovideon äänestä (saha-bassolinja, sovitus nuotti kerrallaan, virhe noin 1 dB). Neljännen navan etäisyyttä ei voinut mitata äänitteestä (sovitusvirhe sama suhteilla 1–30), joten oktaavi on perusteltu arvaus: vakio `kFar`. Nimellistaso: tulon huippu noin 1 |
-| `kh::Polivoks` | Polivoks (1982) | Operaatiovahvistinintegraattorit, joiden nopeus on rajallinen ja jotka törmäävät kiskoihin: resonanssi rämisee ja ryskää. LP (0), BP (1) |
-| `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi |
-| `kh::SteinerParker` | Steiner-Parker Synthacon | Diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen: aggressiivinen, kirkuva itseoskillointi. LP/BP/HP |
-| `kh::Vcs3` | EMS VCS3 | Kytketty diodiporras, AC-kytketty ohut lähtö, tavallista suurempi ajelehtiminen, itseoskilloi siniä |
+| `kh::Polivoks` | Polivoks (1982) | Operaatiovahvistinintegraattorit, joiden nopeus on rajallinen ja jotka törmäävät kiskoihin: resonanssi rämisee ja ryskää. LP (0), BP (1). Versio 2: TPT-tilamuuttuja, nopeusrajoitus pehmeällä polvella |
+| `kh::Wasp` | EDP Wasp | CMOS-invertterit (CD4069) integraattoreina, epäsymmetrinen siirtokäyrä: hapan, ohut, surisevan ilkeä. LP/BP/HP/lovi. Versio 2: TPT-tilamuuttuja, käyrät ratkaistaan implisiittisesti, itseoskillointi osuu cutoffiin (ennen 10 kHz soi 7,4 kHz:ssä) |
+| `kh::SteinerParker` | Steiner-Parker Synthacon | Diodit resonanssisilmukassa, takaisinkytkentä yli ykkösen: aggressiivinen, kirkuva itseoskillointi. LP/BP/HP. Versio 2: TPT-tilamuuttuja |
+| `kh::Vcs3` | EMS VCS3 | Kytketty diodiporras, AC-kytketty ohut lähtö, tavallista suurempi ajelehtiminen, itseoskilloi siniä. Versio 2: implisiittinen kolmidiagonaalinen ratkaisu 2x-kellossa (ennen eksplisiittinen 8x), kuorma noin puolet |
 | `kh::ZPlane` | E-mu Z-plane (Morpheus) | Digitaalinen, versio 2: seitsemän parametrista osaa ja kolme akselia: **morph** (`setMorph`), **taajuus** (`setCutoff`; kun cutoffiksi annetaan soitettu nuotti, Harmoninen kampa seuraa yläsäveliä) ja **transform** (`setResonance`: piikkien ja lovien koko). Drive = osien välinen saturaatio (E-mun karheus). 11 kuutiota (`setMode`): Vokaali A-U, Faasari, Kampa-kello, Puhelin-ilma, Lihava basso, Vesipisara, Metallikello, Dissonanssi, Harmoninen kampa, Partaterä, Radiokaaos |
 | `kh::SergeVcfq` | Serge Variable Q VCF | Kaistanpäästöpainotteinen, Q 0,5–200, `ping()` soittaa suodinta kuin resonaattoria. BP/LP/HP/lovi |
 | `kh::EnvFollower` | Mu-Tron III | Verhonseuraaja, joka antaa cutoffin siirron oktaaveina (myös alaspäin) |
@@ -175,14 +175,15 @@ piirin omissa kohdissa (asteissa, takaisinkytkennässä, integraattoreissa, kisk
 - jokaisella instanssilla on oma komponenttihajonta (siemen `prepare(fs, siemen)`): napojen virityserot ±3 % ja hidas lämpöajelehtiminen
 - `setAnalog(0..1)`: 0 = ideaalinen, 1 = vanha laite (VCS3 ajelehtii tarkoituksella muita enemmän)
 - pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
-- 2x ylinäytteistys (Polivoks, Wasp, Steiner-Parker 4x ja VCS3 8x sisäisesti), viive `latency()`
+- 2x ylinäytteistys puolikaistasuotimella (estokaista vähintään 78 dB 28 kHz:stä ylöspäin), viive `latency()` = 31 näytettä (ennen 5.12.2026: 15)
 
 **Audio-FM:** `process(x, fmOkt)` moduloi cutoffia oktaaveina näyte kerrallaan, eli ääninopeuksinen
 cutoff-FM toimii kaikissa.
 
 Mitattu (testi `tests/classics_test.cpp`): itseoskillointi osuu cutofflin 1000 Hz:ssä Moog 1000,
-MS-20 1000, IR3109 1002, MRG LPF/a 1000, Polivoks 994, Steiner-Parker 976, VCS3 1012 ja Wasp 928 Hz. Suoritinkuorma
-on 0,2–3 % instanssia kohti (48 kHz).
+MS-20 1000, IR3109 962, MRG LPF/a 1000, Polivoks 998, Steiner-Parker 984, VCS3 998 ja Wasp 980 Hz, ja 8 kHz:n
+cutoffilla IR3109, Wasp, Steiner-Parker, VCS3 ja MRG LPF/a soivat 4 %:n sisällä. Suoritinkuorma on 0,2–2,7 %
+instanssia kohti (48 kHz). Suodinten läpikäynti 5.12.2026 (mittaukset ennen ja jälkeen): `docs/suotimien-parannus.md`.
 
 ## Ikuinen nousija (`Riser.h`, nimiavaruus `kfx`)
 

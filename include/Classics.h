@@ -28,7 +28,7 @@
 //   * epälineaarisuudet ovat piirin omissa kohdissa (asteet, takaisinkytkentä, kiskot),
 //     ei pelkkää säröä perään
 //   * pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
-//   * 2x ylinäytteistys (ZPlanea lukuun ottamatta), viive latency()
+//   * 2x ylinäytteistys (ZPlanea lukuun ottamatta), viive latency() (31 näytettä)
 //   * process(x, fmOkt): cutoffin ääninopeuksinen modulaatio oktaaveina (audio-FM)
 //
 // Rajapinta kaikille: prepare(fs, siemen), reset(), setCutoff(Hz), setResonance(0..1),
@@ -551,44 +551,71 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// EMS VCS3: kytketty diodiporras (eksplisiittinen, 4x sisäisesti), AC-kytketty ohut lähtö,
-// tavallista suurempi ajelehtiminen
+// EMS VCS3: kytketty diodiporras, AC-kytketty ohut lähtö, tavallista suurempi ajelehtiminen.
+//
+// Versio 2 (5.12.2026). Vanha versio laski portaan eksplisiittisesti kahdeksankertaisella kellolla (kirjaston raskain
+// suodin, 4 %), ja viritys oli paikattu kokeellisilla kertoimilla (8 kHz soi silti 8,9 kHz:ssä). Nyt:
+//   * porras ratkaistaan implisiittisesti (puolisuunnikassääntö) 2x-kellossa: yhtälöryhmä on kolmidiagonaalinen, joten
+//     ratkaisu on halpa (Thomasin algoritmi), ja resonanssin takaisinkytkentä ratkeaa samalla ilman viivettä
+//   * diodien epälineaarisuus: jokaisen haaran johtavuus = tanh(v) / v edellisen näytteen jännitteestä (sekanttilinearisointi),
+//     eli epälineaarisuudet ovat samoissa kohdissa kuin ennen
+//   * viritys ja itseoskilloinnin raja tulevat portaan siirtofunktiosta (kRing, kCrit); ainoa kokeellinen korjaus on
+//     itseoskilloinnin kyllästymisestä johtuva hidastuminen
+//   * laskostuminen kovalla tulolla on äärimmäisessä testissä noin 3 dB vanhaa heikompi (2x vs. 8x), kuorma puolet
 class Vcs3 : public ClassicBase<Vcs3>
 {
 public:
-    void coreReset() { y.fill (0); acZ = 0; }
+    static constexpr double kRing = 0.72648;   // resonanssin kulmataajuus / asteen kulmataajuus (vaihe -180 astetta)
+    static constexpr double kCrit = 22.105;    // itseoskilloinnin raja
+    static constexpr int kPasses = 2;           // kaksi kierrosta riittää (kolmas ei muuta tulosta mitattavasti)
+    void coreReset() { z.fill (0); a.fill (1.0); acZ = 0; }
     double tick (double x, double fmOct)
     {
-        const double fsI = 4.0 * fs2;                        // neljä askelta per 2x-näyte (8x)
-        const double fc = fcNow (fmOct, 4.0);
-        const double g = std::min (0.42, 2.0 * kPi * fc / fsI * kTune * (1.0 + kWarp * fc / fsI));   // viritys mitattu
-        // yli kCritin: itseoskillointi (VCS3 tekee sen); diskretoinnin viive madaltaa rajaa ylhäällä, korjataan
-        const double kfb = kCrit * 1.12 * res / (1.0 + 16.0 * fc / fsI);
+        const double kfb = kCrit * 1.095 * res;              // yli kCritin: itseoskillointi (VCS3 tekee sen)
+        // itseoskilloidessa diodit kyllästyvät ja porras hidastuu (mitattu: -6 % täydellä resonanssilla, sama kaikilla
+        // cutoffeilla): korjataan, jotta itseoskillointi soi cutoffin kohdalla
+        const double tune = 1.0 + 0.7 * std::max (0.0, kfb / kCrit - 1.0);
+        const double g = an::gOf (fcNow (fmOct, 4.0) * tune, fs2) / kRing;
         const double vt = 1.2 + 2.0 * drive;
         const double in = x * (1.0 + 1.5 * drive) * (1.0 + 0.15 * kfb);   // osittainen bassokompensaatio
-        auto T = [vt] (double v) { return an::tanhF (v * vt) / vt; };
-        double out = 0;
-        for (int it = 0; it < 4; ++it)
+        // asteet kuormittavat toisiaan (kuten 303:ssa): y0' = g (c0 - c1), y1' = g/2 (c1 - c2), y2' = g/2 (c2 - c3), y3' = g/2 c3,
+        // c_i = T(haaran jännite) ~ a_i * jännite
+        const double h0 = g * an.mis[0], h1 = 0.5 * g * an.mis[1], h2 = 0.5 * g * an.mis[2], h3 = 0.5 * g * an.mis[3];
+        double y[4] {};
+        for (int pass = 0; pass < kPasses; ++pass)
         {
-            // kytketty diodiporras (kuten 303:ssa): asteet kuormittavat toisiaan
-            const double u = in - kfb * y[3];
-            const double c0 = T (u - y[0]), c1 = T (y[0] - y[1]), c2 = T (y[1] - y[2]), c3 = T (y[2] - y[3]);
-            y[0] += g * an.mis[0] * (c0 - c1);
-            y[1] += g * an.mis[1] * 0.5 * (c1 - c2);
-            y[2] += g * an.mis[2] * 0.5 * (c2 - c3);
-            y[3] += g * an.mis[3] * 0.5 * c3;
-            for (auto& v : y) v = an::rail (v, 2.5);
-            out += y[3];
+            // (I - A) y = z + q u, q = (h0 a0, 0, 0, 0): eliminointi alhaalta ylös, jolloin y0 ratkeaa ensin
+            const double d3 = 1.0 + h3 * a[3];
+            const double m2 = h2 * a[3] / d3;                // rivi 2 += m2 * rivi 3
+            const double d2 = 1.0 + h2 * (a[2] + a[3]) - m2 * h3 * a[3], r2 = z[2] + m2 * z[3];
+            const double m1 = h1 * a[2] / d2;
+            const double d1 = 1.0 + h1 * (a[1] + a[2]) - m1 * h2 * a[2], r1 = z[1] + m1 * r2;
+            const double m0 = h0 * a[1] / d1;
+            const double d0 = 1.0 + h0 * (a[0] + a[1]) - m0 * h1 * a[1], r0 = z[0] + m0 * r1;
+            // y0 = (r0 + h0 a0 u) / d0, ja siitä alaspäin y_i = (r_i + ala_i * y_(i-1)) / d_i: y3 = P + Q u
+            const double e1 = h1 * a[1] / d1, e2 = h2 * a[2] / d2, e3 = h3 * a[3] / d3;
+            const double P = z[3] / d3 + e3 * (r2 / d2 + e2 * (r1 / d1 + e1 * r0 / d0));
+            const double Q = e3 * e2 * e1 * h0 * a[0] / d0;
+            const double u = in - kfb * (P + Q * in) / (1.0 + Q * kfb);   // viiveetön takaisinkytkentä
+            y[0] = (r0 + h0 * a[0] * u) / d0;
+            y[1] = (r1 + h1 * a[1] * y[0]) / d1;
+            y[2] = (r2 + h2 * a[2] * y[1]) / d2;
+            y[3] = (z[3] + h3 * a[3] * y[2]) / d3;
+            // haarojen johtavuudet: tanhF(w) / w
+            const double v[4] = { u - y[0], y[0] - y[1], y[1] - y[2], y[2] - y[3] };
+            for (int i = 0; i < 4; ++i)
+            {
+                const double w = v[i] * vt, w2 = w * w;
+                a[(size_t) i] = w2 < 9.0 ? (27.0 + w2) / (27.0 + 9.0 * w2) : 1.0 / std::abs (w);
+            }
         }
-        out *= 0.25;
+        for (int i = 0; i < 4; ++i) { y[i] = an::rail (y[i], 2.5); z[(size_t) i] = 2.0 * y[i] - z[(size_t) i]; }
         // AC-kytketty lähtö (~90 Hz): VCS3:n ohut alapää
-        const double a = 1.0 - std::exp (-2.0 * kPi * 90.0 / fs2);
-        acZ += a * (out - acZ);
-        return (out - 0.8 * acZ) / (1.0 + 0.5 * drive);
+        acZ += (2.0 * kPi * 90.0 / fs2) * (y[3] - acZ);
+        return (y[3] - 0.8 * acZ) / (1.0 + 0.5 * drive);
     }
-    static constexpr double kCrit = 21.6, kTune = 1.45, kWarp = 10.0;
 private:
-    std::array<double, 4> y {};
+    std::array<double, 4> z {}, a { 1.0, 1.0, 1.0, 1.0 };
     double acZ = 0;
 };
 

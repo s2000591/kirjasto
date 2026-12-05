@@ -132,6 +132,31 @@ int main()
               "MRG LPF/a: taso lukittuu kovalla GAINilla (saha: +" + std::to_string(hot - clean) + " dB, resonanssilla " + std::to_string(hotRes - clean)
               + " dB; ilman GAINia resonanssilla " + std::to_string(cleanRes - clean) + " dB, mitattu noin -9)");
     }
+    { // 5.12.2026: viiveettömät versiot (IR3109, Polivoks, Wasp, Steiner-Parker, VCS3): viritys ja resonanssi pysyvät ylhäällä
+        for (int t : { (int) cIr3109, (int) cWasp, (int) cSteiner, (int) cVcs3, (int) cMrgLpfA })
+        {
+            ClassicFilter f; f.prepare(FS, 7); f.setType(t);
+            f.set(8000, 1.0, 0.0, 0, 0.0, 0.0);
+            double fr, rms; selfOsc(f, fr, rms);
+            check(rms > 0.01 && std::abs(fr / 8000.0 - 1.0) < 0.04, std::string(classicName(t)) + ": itseoskilloi 8 kHz:n cutoffilla " + std::to_string(fr) + " Hz");
+        }
+        auto peak = [] (double cut) {
+            ClassicFilter f; f.prepare(FS, 7); f.setType(cIr3109); f.set(cut, 0.8, 0.0, 0, 0.0, 0.0);
+            double best = -200; for (double fr = cut * 0.8; fr < cut * 1.25; fr *= 1.02) best = std::max(best, sineGain(f, fr, 0.003)); return best; };
+        const double p300 = peak(300), p8k = peak(8000);
+        check(p300 > 20.0 && std::abs(p300 - p8k) < 2.0, "IR3109: resonanssi sama 300 Hz:ssä ja 8 kHz:ssä (" + std::to_string(p300) + " / " + std::to_string(p8k) + " dB)");
+    }
+    { // ylinäytteistin: estokaista, läpäisykaista ja tasan 31 näytteen viive
+        Oversampler2x u; std::vector<double> h;
+        for (int i = 0; i < 80; ++i) { double a, b; u.upsample(i == 0 ? 1.0 : 0.0, a, b); h.push_back(a); h.push_back(b); }
+        auto mag = [&](double fr) { std::complex<double> H = 0; for (size_t n = 0; n < h.size(); ++n) H += h[n] * std::polar(1.0, -2 * kPi * fr / (2 * FS) * (double) n); return 20 * std::log10(std::abs(H) / 2 + 1e-15); };
+        double stop = -300; for (double fr = 28000; fr <= 48000; fr += 100) stop = std::max(stop, mag(fr));
+        check(stop < -75.0 && std::abs(mag(20000)) < 0.05, "Oversampler2x: estokaista 28 kHz:stä " + std::to_string(stop) + " dB, 20 kHz " + std::to_string(mag(20000)) + " dB");
+        Oversampler2x a, d; double err = 0;
+        for (int i = 0; i < 4000; ++i) { double p, q; a.upsample(std::sin(2 * kPi * 1000 * i / FS), p, q); const double y = d.downsample(p, q);
+            if (i > 200) err = std::max(err, std::abs(y - std::sin(2 * kPi * 1000 * (i - Oversampler2x::latency()) / FS))); }
+        check(err < 1e-4, "Oversampler2x: viive tasan latency() näytettä (virhe " + std::to_string(err) + ")");
+    }
     { // analogisuus: eri siemenet = eri yksilöt; analogisuus 0 = käytännössä samat
         auto diff = [](double analog) {
             MoogLadder a, b; a.prepare(FS, 1); b.prepare(FS, 2);
