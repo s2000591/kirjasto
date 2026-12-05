@@ -118,3 +118,38 @@ Sama sahatesti (amplitudi 0,5), epäharmoninen / harmoninen dB. Sarakkeet: 277 H
 - **Exciter**: viive 37 näytettä (ennen 0).
 - Putki, Muuntaja ja Konsoli olivat kunnossa (-65...-108 dB).
 - Ei käyty läpi: viiveet ja kaiut (pääosin lineaarisia), modulaatioefektit, kompressorit, Muotoilija, spektriefektit.
+
+## Loput efektit (5.12.2026): viiveet, kaiut, modulaatiot, dynamiikka, spektriefektit
+
+Kaikille 54 efektille sama perussarja (kohinapurske 0,3 s + 8 s hiljaisuutta; 44,1 / 48 / 96 kHz): äärellisyys, huippu,
+tasavirta, häntä, vaimenemisaika, energia eri näytetaajuuksilla (heräte kaistarajoitettu 8 kHz:iin, jotta vertailu on
+reilu), kuorma äänen aikana ja hiljaisessa hännässä. Lisäksi kompressorien särö matalalla sinillä ja moduloitujen
+viiveiden interpolointi.
+
+Kunnossa: kaikki olivat äärellisiä ja rajattuja, ja 50 / 54 antoi saman energian (±0,5 dB) ja vaimenemisajan kaikilla
+näytetaajuuksilla. Kompressorien särö 50 Hz:n sinillä 0,0-1,3 % (Transientti suurin). Viiveet ja kaiut lukevat
+Hermite-interpoloinnilla.
+
+Korjattu:
+
+| Kohde | Vika | Korjaus |
+|---|---|---|
+| Spektriefektit (`Pakkaus`, `Elama`, `Varjo`, `Kuiskaaja`, `Spektrimorph`) | FFT-koko kiinteä: 96 kHz:llä kehys puolet lyhyempi, ääni erilainen | `fftSizeFor`: koko 2x / 4x näytetaajuuden mukaan |
+| `Pakkaus` | 96 kHz:llä 24 kHz:n yläpuoli kulki käsittelemättä (+18 dB täyskaistaisella kohinalla) | viimeinen kaista Nyquistiin asti |
+| `Modeemi` | oletusasetuksilla kertoimet eivät seuranneet näytetaajuutta (-11 dB 96 kHz:llä), häiriötapahtumat näytettä kohti, hiljaisuudessa tasavirtaa (0,0016) | `prepare` laskee kertoimet, tapahtumat sekuntia kohti, DC-esto |
+| `Luola` | satunnaiskävely eteni 96 kHz:llä kaksi kertaa nopeammin | ohjauslohko ajan mukaan |
+| `Digiviive` (bittivirheet), `Aikakone` (sumennus) | todennäköisyys näytettä kohti | sekuntia kohti |
+| `Muotoilija` | 2x: leikkaus -41, taitto -29, kierto -20 dB (277 Hz:n saha) | 8x: -65 / -54 / -31 dB, viive 38 |
+| `Ensemble` | lineaarinen interpolointi | Hermite (ero pieni: 0,3 dB 14 kHz:ssä) |
+
+Havaittu, ei korjattu:
+
+- **Denormaalit:** hiljaisessa hännässä kuorma kasvaa ilman FTZ/DAZ-tilaa (Digiviive 28x, Sadekone 10x, Flanger 9x,
+  Binauraali 7x, useimmat kaiut 2-4x). Pluginit käyttävät `juce::ScopedNoDenormals`-suojaa, joten käytännössä tämä näkyy
+  vain taustasäikeissä ja testeissä, joissa suojaa ei ole. FTZ/DAZ päällä kaikki ovat 1,0x.
+- **`Spektrikaiku` ja `Spektriviive`:** FFT-koko on käännösaikainen vakio. Ajat ovat oikein kaikilla näytetaajuuksilla,
+  mutta taajuuserottelu puolittuu 96 kHz:llä.
+- **EQ:t (`Eq3`, `ParamEq`):** RBJ-biquadit kapenevat lähellä Nyquistia 44,1 / 48 kHz:llä (tunnettu ominaisuus).
+- **Kuorma:** Parvikaiku 6,8 %, Huone 3,1 %, Epälineaarinen 2,9 % (stereo, 48 kHz); muut alle 2,5 %.
+- Aikavaihtelevien efektien (Kasetti, BBD) kyllästyksen laskostumista ei voi mitata samalla sahatestillä; ei mitattu.
+- RadioFx, Resonators, rumpugeneraattorit ja `syntikat/` eivät kuuluneet tähän läpikäyntiin.

@@ -658,7 +658,7 @@ private:
                     const double depth = (20.0 + 380.0 * warp) * (1.0 + 0.8 * m1);
                     if (--swCtl <= 0)
                     {
-                        swCtl = 16;
+                        swCtl = std::max (1, (int) std::lround (16.0 * fs / 48000.0));   // sama tahti kaikilla näytetaajuuksilla
                         for (int i = 0; i < 8; ++i)
                         {
                             // satunnaiskävely kiihtyvyydellä: hitaita, taipuvia repeämiä

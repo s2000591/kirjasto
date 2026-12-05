@@ -965,7 +965,7 @@ private:
         const double q = std::pow (2.0, bits - 1.0);
         // katkaisu kohti nollaa (ei pyöristystä): muuten feedback jäisi jumiin pienimpään askeleeseen (rajasykli)
         long iv = (long) std::trunc (std::clamp (v, -1.0, 1.0) * (q - 1));
-        if (be > 0 && rng.uni() < be * be * 0.02)
+        if (be > 0 && rng.uni() < be * be * 0.02 * 48000.0 / fs)   // virheitä sekunnissa sama kaikilla näytetaajuuksilla
         {
             const int bit = (int) (rng.uni() * std::max (1.0, bits - 1.0));
             iv ^= (1L << bit);
@@ -1455,7 +1455,7 @@ public:
             if (t.x >= 1.0)
             {
                 double want = t.target;
-                if (blur > 0 && rng.uni() < blur * 0.0005) want *= 1.0 + 0.05 * blur * rng.bi();
+                if (blur > 0 && rng.uni() < blur * 0.0005 * 48000.0 / fs) want *= 1.0 + 0.05 * blur * rng.bi();
                 if (std::abs (want - t.b) > 1.0) { t.a = t.b; t.b = std::clamp (want, 2.0, maxT * fs); t.x = 0.0; t.rate = std::max (0.2, 1.0 + blur * rng.bi() * 0.8); }
             }
             double L, R;

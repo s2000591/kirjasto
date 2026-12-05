@@ -232,6 +232,26 @@ int main()
         std::printf ("  kuorma: Pakkaus %.2f %%, Elämä %.2f %%, Kiertorata(4) %.2f %%, Pakkovire(6×12) %.2f %%\n", times[0], times[1], times[2], times[3]);
         (void) t0;
     }
+    { // 5.12.2026: Modeemi: ei tasavirtaa hiljaisuudessa, sama taso 48 ja 96 kHz:llä oletusasetuksilla; Muotoilija 8x
+        auto run = [] (double fs, double& dc) {
+            kfx::Modeemi m; m.prepare (fs); double e = 0, sum = 0; uint32_t s = 99; double z[2] {};
+            const double a = 1.0 - std::exp (-2 * 3.14159265358979 * 3000.0 / fs);
+            for (int i = 0; i < (int) (2 * fs); ++i)
+            {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+                double v = i < (int) fs ? 0.5 * ((double) (s >> 8) / 8388608.0 - 1.0) * std::sqrt (fs / 48000.0) : 0.0;
+                for (auto& q : z) { q += a * (v - q); v = q; }
+                float l = (float) v, r = l; m.process (l, r);
+                if (i < (int) fs) e += l * l; else if (i > (int) (1.5 * fs)) sum += l;
+            }
+            dc = sum / (0.5 * fs);
+            return 10 * std::log10 (e / fs + 1e-20);
+        };
+        double dc48, dc96; const double e48 = run (48000, dc48), e96 = run (96000, dc96);
+        check (std::abs (dc48) < 1e-5 && std::abs (dc96) < 1e-5, "Modeemi: ei tasavirtaa hiljaisuudessa (" + std::to_string (dc48) + ")");
+        check (std::abs (e48 - e96) < 2.0, "Modeemi: sama taso 48 ja 96 kHz:llä (" + std::to_string (e48) + " / " + std::to_string (e96) + " dB)");
+        check (kfx::Muotoilija::latency() == 38, "Muotoilija: 8x-ylinäytteistys, viive 38");
+    }
     std::printf (fails ? "\n%d FAIL\n" : "\nkaikki ok\n", fails);
     return fails ? 1 : 0;
 }

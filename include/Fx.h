@@ -683,8 +683,11 @@ public:
                 const double d = base + dep1 * std::sin (2 * kPiFx * (ph1 + o)) + dep2 * std::sin (2 * kPiFx * (ph2 + o * 1.7));
                 double rp = pos - d; while (rp < 0) rp += n;
                 const int i0 = (int) rp; const double f = rp - i0;
-                const int i1 = (i0 + 1) % n;
-                const double v = buf[c][(size_t) i0] * (1.0 - f) + buf[c][(size_t) i1] * f;
+                // Hermite (4 pistettä). Ennen 5.12.2026 lineaarinen: diskantti vaimeni ja vaihteli modulaation mukana
+                // (keskimäärin -1,6 dB 10 kHz:ssä, -4 dB 16 kHz:ssä 48 kHz:n näytetaajuudella)
+                const double xm = buf[c][(size_t) ((i0 + n - 1) % n)], x0 = buf[c][(size_t) i0], x1 = buf[c][(size_t) ((i0 + 1) % n)], x2 = buf[c][(size_t) ((i0 + 2) % n)];
+                const double c1 = 0.5 * (x1 - xm), c2 = xm - 2.5 * x0 + 2.0 * x1 - 0.5 * x2, c3 = 0.5 * (x2 - xm) + 1.5 * (x0 - x1);
+                const double v = ((c3 * f + c2) * f + c1) * f + x0;
                 (c ? wr : wl) += v;
             }
         }

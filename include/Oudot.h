@@ -151,9 +151,11 @@ public:
     {
         fs = sampleRate; rng.seedWith (seed);
         reset();
+        set (baud, bits, quality, clkErr, line, smooth);   // kertoimet näytetaajuuden mukaan myös oletusasetuksilla
     }
     void reset()
     {
+        dcX = dcY = 0;
         accIn = 0; nIn = 0; symPhTx = 0; symPhRx = 0.37; txPh = 0; sym = 0;
         decoded = 0; held = 0; lp1 = lp2 = 0;
         std::fill (std::begin (gc), std::end (gc), 0.0); std::fill (std::begin (gs), std::end (gs), 0.0);
@@ -191,9 +193,11 @@ public:
         double sig = std::sin (2 * od::kPi * txPh);
         // --- linja: kohina, vaiheiskut, häipymät
         const double bad = 1.0 - quality;
-        sig += bad * 1.4 * (rng.bi() + rng.bi() + rng.bi()) / 1.7;
-        if (rng.uni() < bad * bad * 0.0005) txPh += rng.uni();          // vaihehyppy
-        if (rng.uni() < bad * bad * 0.0002) fadeT = (int) (rng.uni() * 0.03 * fs);
+        // linjan häiriöt ovat näytetaajuudesta riippumattomia: kohinan tiheys kaistalla ja tapahtumia sekunnissa pysyvät samoina
+        const double rs = fs / 48000.0;
+        sig += bad * 1.4 * std::sqrt (rs) * (rng.bi() + rng.bi() + rng.bi()) / 1.7;
+        if (rng.uni() < bad * bad * 0.0005 / rs) txPh += rng.uni();     // vaihehyppy
+        if (rng.uni() < bad * bad * 0.0002 / rs) fadeT = (int) (rng.uni() * 0.03 * fs);
         if (fadeT > 0) { --fadeT; sig *= 0.05; }
         // --- vastaanotin: oma symbolikello (kellovirhe), Goertzel-tyyppinen korrelaatio jokaiselle sävylle
         for (int k = 0; k < M; ++k)
@@ -220,7 +224,9 @@ public:
             decoded = (c < 0 ? -1 : 1) * (std::pow (1.0 + mu, std::abs (c)) - 1.0) / mu;
         }
         lp1 += lpA * (decoded - lp1); lp2 += lpA * (lp1 - lp2);
-        const double out = (1.0 - line) * lp2 + line * 0.25 * sig;
+        // parillinen tasomäärä: hiljaisuus purkautuu pieneksi vakioksi (ei nollatasoa), joten tasavirta poistetaan (~10 Hz)
+        const double dec = lp2 - dcX + (1.0 - 2.0 * od::kPi * 10.0 / fs) * dcY; dcX = lp2; dcY = dec;
+        const double out = (1.0 - line) * dec + line * 0.25 * sig;
         l = r = (float) out;
     }
     // viive näytteinä (noin kaksi symbolia)
@@ -230,6 +236,7 @@ private:
     double fs = 48000, baud = 2400, quality = 1, clkErr = 0, line = 0, smooth = 0.3, f0 = 900, spacing = 2400, lpA = 0.1;
     int bits = 4, M = 16, sym = 0, nIn = 0, fadeT = 0;
     double accIn = 0, symPhTx = 0, symPhRx = 0, txPh = 0, decoded = 0, held = 0, lp1 = 0, lp2 = 0, driftPh = 0;
+    double dcX = 0, dcY = 0;
     double gc[32] {}, gs[32] {}, rxPh[32] {};
     rv::Rng rng;
 };
@@ -593,7 +600,8 @@ public:
     }
     // käyrän arvo (UI:n piirtoon)
     float curveAt (float x) const { return lookup (x); }
-    static constexpr int latency() { return kh::Oversampler2x::latency(); }
+    // 8x-ylinäytteistys (ennen 5.12.2026: 2x): kova leikkaus, taitto ja kierto (epäjatkuva) laskostuivat pahasti
+    static constexpr int latency() { return kh::OversamplerX<8>::latency(); }
 
 private:
     double shape (double x) const
@@ -613,10 +621,7 @@ private:
     }
     double one (double x, int c, double& dc, double& tn)
     {
-        double a, b;
-        os[c].upsample (x, a, b);
-        a = shape (a); b = shape (b);
-        double y = os[c].downsample (a, b);
+        double y = os[c].process (x, [this] (double v) { return shape (v); });
         dc += 0.0005 * (y - dc);
         y -= dc;
         tn += toneA * (y - tn);
@@ -645,6 +650,6 @@ private:
     bool sym = false, dirty = true;
     std::array<std::array<float, kPts>, 2> pts {};
     std::array<float, kTab> tab {};
-    kh::Oversampler2x os[2];
+    kh::OversamplerX<8> os[2];
 };
 } // namespace kfx

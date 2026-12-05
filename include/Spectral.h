@@ -23,6 +23,11 @@ namespace kfx
 // ---------------------------------------------------------------------------------------------------
 // STFT-runko: process(l, r, frame) — frame(X0, X1, bins) saa positiiviset taajuudet 0..N/2 muokattavaksi.
 // ---------------------------------------------------------------------------------------------------
+// FFT-koko skaalataan näytetaajuuden mukaan (48 kHz: n, 96 kHz: 2n, 192 kHz: 4n), jotta kehyksen kesto ja taajuuserottelu
+// pysyvät samoina. Ennen 5.12.2026 koko oli kiinteä, jolloin spektriefektit kuulostivat 96 kHz:llä erilaisilta
+// (puolet lyhyempi kehys) ja Pakkaus päästi 24 kHz:n yläpuolen läpi käsittelemättä.
+inline int fftSizeFor (int nAt48k, double fs) { return nAt48k * (fs > 140000.0 ? 4 : (fs > 70000.0 ? 2 : 1)); }
+
 class Stft2
 {
 public:
@@ -118,13 +123,14 @@ class Pakkaus
 public:
     void prepare (double sampleRate, uint32_t seed = 9)
     {
-        fs = sampleRate; st.prepare (2048); rng.seedWith (seed);
+        fs = sampleRate; st.prepare (fftSizeFor (2048, fs)); rng.seedWith (seed);
         hold.assign ((size_t) st.bins(), 1.0f);
         bands.clear();
         // ~ Bark-kaistat (kerroinkaistat)
         const double e[] = { 0, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700,
                              4400, 5300, 6400, 7700, 9500, 12000, 15500, 24000 };
         for (double f : e) bands.push_back (std::min (st.bins() - 1, (int) std::lround (f / fs * st.size())));
+        if (bands.back() < st.bins() - 1) bands.push_back (st.bins() - 1);   // 24 kHz:n yläpuoli (yli 48 kHz:n näytetaajuudet): leikataan pois kuten muukin kaistan yläpuoli
         reset();
     }
     void reset() { st.reset(); std::fill (hold.begin(), hold.end(), 1.0f); }
@@ -225,7 +231,7 @@ public:
 
     void prepare (double sampleRate, uint32_t seed = 4)
     {
-        fs = sampleRate; st.prepare (1024); rng.seedWith (seed);
+        fs = sampleRate; st.prepare (fftSizeFor (1024, fs)); rng.seedWith (seed);
         const int nb = st.bins();
         bandOf.assign ((size_t) nb, -1);
         for (int k = 1; k < nb; ++k)
@@ -349,7 +355,7 @@ class Varjo
 public:
     void prepare (double sampleRate, uint32_t seed = 5)
     {
-        fs = sampleRate; st.prepare (2048); rng.seedWith (seed);
+        fs = sampleRate; st.prepare (fftSizeFor (2048, fs)); rng.seedWith (seed);
         const int nb = st.bins();
         S.assign ((size_t) nb, 0.0); P.assign ((size_t) nb, 0.0); sm.assign ((size_t) nb, 0.0); neg.assign ((size_t) nb, 0.0);
         for (auto& p : ph) { p.assign ((size_t) nb, 0.0); for (auto& v : p) v = 2 * rv::kPi * rng.uni(); }
@@ -422,7 +428,7 @@ class Kuiskaaja
 public:
     void prepare (double sampleRate, uint32_t seed = 6)
     {
-        fs = sampleRate; st.prepare (1024); rng.seedWith (seed);
+        fs = sampleRate; st.prepare (fftSizeFor (1024, fs)); rng.seedWith (seed);
         P[0].assign ((size_t) st.bins(), 0.0); P[1] = P[0];
         reset();
     }
@@ -477,7 +483,7 @@ public:
 
     void prepare (double sampleRate)
     {
-        fs = sampleRate; stA.prepare (1024); stB.prepare (1024);
+        fs = sampleRate; stA.prepare (fftSizeFor (1024, fs)); stB.prepare (fftSizeFor (1024, fs));
         const int nb = stA.bins();
         for (auto* v : { &pa, &pb, &ea, &eb, &tmp }) v->assign ((size_t) nb, 0.0);
         heldB[0].assign ((size_t) nb, {}); heldB[1] = heldB[0];
