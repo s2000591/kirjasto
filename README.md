@@ -106,7 +106,7 @@ Alun perin [Rannikko](https://github.com/s2000591/wc)-syntikasta.
 
 | Palikka | Mitä |
 |---|---|
-| `kfx::VactrolLpg` | Lowpass gate: vaktroolimalli (syttyy noin 0,4 ms:ssa ja palautuu sitä hitaammin, mitä pimeämpi se on). Ohjaa samaan aikaan 2-napaista alipäästöä ja voimakkuutta, tilat Combi/LP/VCA. `control(fs, decay, tila)` ohjausnopeudella, `process(x, ohjaus 0..1, tila, reso)` |
+| `kfx::VactrolLpg` | Lowpass gate: vaktroolimalli (syttyy noin 0,4 ms:ssa ja palautuu sitä hitaammin, mitä pimeämpi se on). Ohjaa samaan aikaan 2-napaista alipäästöä ja voimakkuutta, tilat Combi/LP/VCA. `control(fs, decay, tila)` ohjausnopeudella, `process(x, ohjaus 0..1, tila, reso)`. Tulon pehmeä kyllästys toimii peruskellolla ja laskostaa kirkkaalla tulolla: ylinäytteistävä käyttäjä asettaa `inputSat = false` ja kutsuu `softSat()` ylinäytteistettynä ennen desimointia (Rannikko v0.3) |
 | `kfx::sinFold(x, määrä, symmetria)` | Buchla 259 -henkinen sinitaittaja. Määrä 0 palauttaa x:n sellaisenaan |
 | `kfx::Decim2` | 2×-desimaattori, sama halfband kuin `kh::Oversampler2x` mutta laskee vain nollasta poikkeavat kertoimet (noin 2× nopeampi). 4× = kaksi peräkkäin |
 | `kfx::sinPh(vaihe)` | Nopea sini vaiheesta 0..1 (virhe < 2e-4) |

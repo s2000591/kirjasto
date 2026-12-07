@@ -72,6 +72,12 @@ class VactrolLpg
 public:
     enum Mode { combi = 0, lp, vca };
 
+    // Tulon pehmeä kyllästys. Se on epälineaarinen ja toimii peruskellolla, joten kirkkaalla tulolla (taitto, FM)
+    // se laskostaa kuuluvasti (mitattu Rannikossa: C6, taitto 0.6 -> -31 dB epäharmonisia piikkejä). Ylinäytteistävä
+    // käyttäjä asettaa false ja kutsuu softSat()-funktiota ylinäytteistetyssä silmukassa ennen desimointia.
+    bool inputSat = true;
+    static double softSat(double xi) { return xi * (27.0 + xi * xi) / (27.0 + 9.0 * xi * xi); }
+
     void reset() { light = s1 = s2 = 0; }
     double lightLevel() const { return light; }
 
@@ -95,7 +101,7 @@ public:
         if (mode == lp) gain = std::min(1.0, light * 10.0);       // ei loputonta droonia suljettuna
         const double kq = 2.0 - 1.7 * res;
         const double xi = x * 0.9;
-        const double in = xi * (27.0 + xi * xi) / (27.0 + 9.0 * xi * xi); // pehmeä tulo
+        const double in = inputSat ? softSat(xi) : xi; // pehmeä tulo (ks. inputSat)
         const double hp = (in - (kq + gg) * s1 - s2) / (1.0 + gg * (kq + gg));
         const double bp = gg * hp + s1; s1 = gg * hp + bp;
         const double lpo = gg * bp + s2; s2 = gg * bp + lpo;
