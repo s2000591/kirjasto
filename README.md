@@ -42,7 +42,14 @@ käyttävä tiedosto: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::dra
 | `kh::MuoviFilter` | 2000-luvun alun **SynthEdit- ja freeware-suotimet** | Tahallisesti "muovinen" aikakauden suodin vertailukohdaksi ja omaksi soundikseen: float-tarkkuus, ei ylinäytteistystä, kertoimet vain 32 näytteen välein 44,1 kHz:llä eli ≈0,73 ms (sama aika myös ylinäytteistettynä; porrastus kuuluu modulaatiossa), ei epälineaarisuutta ytimessä ja kova digitaalinen leikkaus lopussa. Tilat: RBJ-biquad 12 dB (suora muoto, Q-nuppi 0,7–12,7), kaksi samaa biquadia 24 dB:ksi (kapea, lasinen piikki) ja musicdsp.org:n kuuluisa "Moog VCF" (yksikköviive takaisinkytkennässä, kuutiollinen leikkaus vain lopussa). Testi `tests/muovi_test.cpp` |
 | `kh::AvaruusradioFilter` | "Avaruusradio" (Paratek, Oxymoron) | Formanttisuodatin (suomen vokaalit a–ä–e–i–y–ö–o–u), satunnainen tavu-/sanagenerointi "mutinaksi" ja huonosti kuuluva radio: SSB-virityksen ryömintä, kaistanrajaus, häipymät, rätinä, vihellys |
 
+| `kh::KuikkaFilter` | oma kokeilu (ei esikuvaa) | 4-napainen alipäästö, jonka resonanssi on kaksi huippua kvintin päässä toisistaan (cutoff ja 2/3 siitä). **Varjo** tuo niiden erotusäänen (cutoff / 3): ohut ääni saa pohjan takaisin, kun cutoff on 3 × nuotin taajuus. Ei itseoskilloi. Omassa headerissaan `Kuikka.h`, ohje [docs/kuikka.md](docs/kuikka.md) |
+
 `AvaruusradioFilter` on omassa headerissaan: `include/AvaruusradioFilter.h`.
+
+**Suodinvalitsin** (`Suotimet.h`, `kh::Suodin`): kaikki suotimet yhden `setType` / `set (cutoff, reso, drive, luonne, analog)` /
+`process` -rajapinnan takana, tasot sovitettuina (saha, reso 0,3, cutoff 1,2 kHz: −15…−17 dB rms; testi `tests/suotimet_test.cpp`).
+Tyyppien järjestys on pysyvä, uudet lisätään loppuun. Kuikka LP on tyyppi 21: LUONNE = Varjo, ja
+`kh::Suodin::kuikkaCutoff (nuottiHz)` antaa cutoffin, jolla Varjo syttyy.
 
 Shrimpy- ja Pas-Isel-moduleista ei ole julkista kytkentäkaaviota, joten nämä ovat
 valmistajien kuvauksiin perustuvia luonnemalleja, eivät piiriemulaatioita. Myös Kumiankka on
@@ -894,6 +901,12 @@ Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
+## Muutokset 25.12.2026
+- `Kuikka.h`: Kuikka LP (kvinttiresonanssi ja erotusääni), ohje `docs/kuikka.md`, näyte `samples/kuikka_demo.mp3`.
+- `Suotimet.h`: Kuikka LP valitsimeen (tyyppi 21, loppuun), taso sovitettu muihin myös täydellä resonanssilla.
+  Vanhat tyypit ja niiden tasot ennallaan. Uusi testi `tests/suotimet_test.cpp`; `tests/kuikka_test.cpp` tarkistaa nyt myös
+  dokumentin mitatut väitteet.
+
 ## Muutokset 4.12.2026
 - `Pedaalikaiut.h`: Turpoama, Kukinta, Kuorokaiku, Epälineaarinen, Katedraali, Tumma tähti ja Murska.
 - `Delays.h`: Sadekone (Rainmaker-henkinen), siitä irrotetut `Monikampa` ja `rytmiKuvio`.
@@ -997,6 +1010,7 @@ Kaikki on normalisoitu –2 dBFS:n huippuun, joten äänenvoimakkuudet eivät ol
 | Tiedosto | Mitä |
 |---|---|
 | `00_dry_bassline.mp3` | Suodattamaton saha (vertailu) |
+| `kuikka_demo.mp3` | Kuikka LP, kuusi pätkää: tavallinen alipäästö pyyhkäisten, Kuikka pyyhkäisten, ohut basso cutoff = 3 × nuotti ilman Varjoa ja Varjolla, D + A ilman Varjoa ja Varjolla (ks. docs/kuikka.md) |
 | `k01_lp_clean.mp3` | Katkarapu LP, res 0.6, drive 0.1 |
 | `k02_lp_crunch.mp3` | Katkarapu LP, res 0.8, drive 0.5 |
 | `k03_lp_rustle.mp3` | Katkarapu LP, res 0.9, drive 0.9 (taittuminen) |
@@ -1249,6 +1263,8 @@ g++ -std=c++17 -O2 -Iinclude tests/fx_test.cpp -o fx_test && ./fx_test
 g++ -std=c++17 -O2 -Iinclude tests/riser_test.cpp -o riser_test && ./riser_test samples   # + nousijan WAV-demot
 g++ -std=c++17 -O2 -Iinclude tests/avaruusradio_test.cpp -o avaruusradio_test && ./avaruusradio_test
 g++ -std=c++17 -O2 -Iinclude tests/kumiankka_test.cpp -o kumiankka_test && ./kumiankka_test
+g++ -std=c++17 -O2 -Iinclude tests/kuikka_test.cpp -o kuikka_test && ./kuikka_test
+g++ -std=c++17 -O2 -Iinclude tests/suotimet_test.cpp -o suotimet_test && ./suotimet_test       # valitsin: vakaus ja tasot
 g++ -std=c++17 -O2 -Iinclude tests/safety_test.cpp -o safety_test && ./safety_test
 g++ -std=c++17 -O2 -Iinclude tests/resonators_test.cpp -o resonators_test && ./resonators_test
 g++ -std=c++17 -O2 -Iinclude tests/pll_test.cpp -o pll_test && ./pll_test
