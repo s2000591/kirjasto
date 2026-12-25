@@ -5,7 +5,7 @@ Kun idea toteutuu, siirrä se README:hen ja poista täältä.
 
 ## Kirjastoon
 
-- [Z-plane 3:n jatkoideat](docs/zplane.md) sisältävät 14 vielä kokeilematonta suodatinmallia, kahdeksan kulman moottorin, ääninäytteistä sovitettavat vasteet ja oman efektipluginin.
+- [Z-plane 3:n jatkoideat](docs/zplane.md) sisältävät 10 vielä kokeilematonta suodatinmallia, kahdeksan kulman moottorin, ääninäytteistä sovitettavat vasteet ja oman efektipluginin.
 
 Kaikki aiemmat kirjastoideat on toteutettu (1.12.2026, ks. README). Ulvonta jätettiin pois tarkoituksella:
 
