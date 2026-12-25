@@ -55,6 +55,27 @@ Ihanteellisesta kanttiaallosta puuttuvat parilliset harmoniset. Jos cutoff on ko
 
 Jos syötät 78 Hz:n tuntumassa soivan sahabasson, kokeile cutoffia noin 234 Hz. Alempi resonanssi osuu 156 Hz:iin ja ylähuippu 234 Hz:iin. Varjo voi vahvistaa jo olemassa olevaa pohjaa tai myös heikentää sitä vaiheesta riippuen. Jos haluat selvästi uuden basson, etsi ääni, jossa kyseinen pohja on aluksi heikko ja ylemmät kaksi osasäveltä vahvoja.
 
+## Käyttö suodinvalitsimessa (lisätty 25.12.2026)
+
+`kh::Suodin` (Suotimet.h) tuntee Kuikan tyyppinä `tKuikka` (21, nimi "Kuikka LP"). `set (cutoff, reso, drive, luonne, analog)`:
+LUONNE on Varjo, pari on aina 1 ja kaarto 0,5. ANALOG ei vaikuta. Viive on 31 näytettä kuten klassikoilla.
+
+- **Taso on sovitettu muihin suotimiin.** Paljas `KuikkaFilter` vahvistaa hiljaista ääntä resonanssin kohdalla 13–20 dB.
+  Valitsin kertoo lähdön luvulla `kuikkaMakeup (reso)` = 0,58 / (1 + 0,9 · reso²). Mitattu sahalla (110 Hz, huippu 0,5):
+  vertailuasetuksella (cutoff 1,2 kHz, reso 0,3) −16,1 dB rms eli sama kuin muiden mediaani, ja täydellä resonanssilla suurin
+  huippu on 0,76. Jos käytät `KuikkaFilter`ia suoraan, käytä samaa kerrointa.
+- **Varjo kuuluu vain osumakohdissa.** Mitattu 78 Hz:n sahalla: kun cutoff on 3 × nuotin taajuus, pohja nousee 5–12 dB
+  (ohuella äänellä eniten). Kohdissa 2×, 2,5×, 3,5× ja 4,5× Varjon osuus on −28…−38 dB eli käytännössä kuulumaton;
+  6×:ssä se vahvistaa toista osasäveltä. Vapaassa pyyhkäisyssä Varjo siis vain välähtää. Syntikassa: cutoff seuraamaan
+  nuottia (keytrack 100 %) ja perustaso `kh::Suodin::kuikkaCutoff (nuottiHz)` eli +19 puolisävelaskelta.
+- **Varjon taso riippuu tulon tasosta.** Hiljaisella tulolla se putoaa kaksi desibeliä jokaista tulon desibeliä kohden
+  (kahden tason tulo), joten nuotin häipyessä Varjo häipyy nopeammin kuin muu ääni.
+- Kuorma on noin 0,7–0,8 % yhdestä ytimestä instanssia kohden (48 kHz, mitattu Linuxilla).
+
+Näyte: [samples/kuikka_demo.mp3](../samples/kuikka_demo.mp3). Pätkät: 0 s tavallinen alipäästö pyyhkäisten, 5,5 s Kuikka
+pyyhkäisten, 11 s ohut basso ja cutoff = 3 × nuotti ilman Varjoa, 16,5 s sama Varjolla, 22 s D + A, 26 s sama Varjolla.
+Näyte on tehty paljaalla suotimella ennen tasonsovitusta, joten sen tasot eivät ole vertailukelpoisia muihin näytteisiin.
+
 ## Asetukset ja automaatio
 
 Taulukossa ovat alkuperäisten kuuntelukokeiden asetukset. Äänitiedostot ja erillinen tiedostotyökalu eivät sisälly kirjastoon. R tarkoittaa resonanssia, P paria, S varjoa, D säröä ja G kaartoa. Taajuusliikkeet skaalautuvat otoksen kestoon. E seuraa lähdeäänen voimakkuutta välillä 0–1.
@@ -118,7 +139,7 @@ Esimerkissä on noin 18 dB vaimennusta lähtöön. Aloita pienellä monitoritaso
 
 ## Tarkistukset
 
-Aja [testi](../tests/kuikka_test.cpp) repon juuresta Linuxilla. Testi tarkistaa Varjo-haaran vaikutuksen, SafetyChain-yhteiskäytön, hiljaisuuden, virhesyötteet, parametrimuutokset, vaimenemisen ja nollauksen kahdeksalla näytetaajuudella.
+Aja [testi](../tests/kuikka_test.cpp) repon juuresta Linuxilla. Testi tarkistaa dokumentin mitatut väitteet (Butterworth-vaste, erotusääni, summaäänen vaimennus), Varjo-haaran vaikutuksen, SafetyChain-yhteiskäytön, hiljaisuuden, virhesyötteet, parametrimuutokset, vaimenemisen ja nollauksen kahdeksalla näytetaajuudella.
 
 ```sh
 g++ -std=c++17 -O3 -Iinclude tests/kuikka_test.cpp -o /tmp/kuikka_test
