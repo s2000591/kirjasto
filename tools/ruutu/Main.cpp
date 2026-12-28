@@ -5,13 +5,13 @@ using namespace ruutu;
 using kh::seq::Position;
 
 class Editor final : public AudioAppComponent, private Timer, private MidiInputCallback {
-    Clock<tracks> clockwork;
+    kh::seq::Clock<tracks> clockwork;
     long long pulse=0;
     double due=0;
     std::array<std::array<int,128>,tracks> levels{};
     Project song;
     History<Project> history;
-    Position pos{};
+    kh::seq::Position pos{};
     PianoRoll roll{0,79,24,16,1};
     TrackerView grid{0,0,16,192,48};
     std::optional<Note> original;
@@ -157,9 +157,49 @@ public:
         if(e.mods.isPopupMenu()) {
             PopupMenu m;
             m.addItem(1,"Kynä / siirto / venytys"); m.addItem(2,"Pyyhekumi"); m.addItem(3,"Soita kursorista");
-            m.showMenuAsync(PopupMenu::Options(),[s=Component::SafePointer<Editor>(this)](int id){
+            auto p=pos;
+            auto& lane=song.lanes[p.lane];
+            auto& step=song.steps[p.lane][p.row];
+            auto choices=[&](String title,int base,int value,std::initializer_list<int> values) {
+                PopupMenu sub;
+                int id=base;
+                for(int v:values) sub.addItem(++id,String(v),true,value==v);
+                m.addSubMenu(title,sub);
+            };
+            m.addSectionHeader("Raita "+String(p.lane+1));
+            choices("Pituus",10,lane.length,{3,5,7,8,12,16,24,32});
+            choices("Pulssia / askel",20,lane.period,{48,64,96,144,192});
+            choices("Swing",30,lane.swing,{0,8,16,24,32});
+            choices("Hajonta",40,lane.jitter,{0,2,4,8,16});
+            m.addSectionHeader("Rivi "+String(p.row));
+            choices("Todennäköisyys %",50,step.chance,{0,25,50,75,100});
+            choices("Joka N. kierros",60,step.every,{1,2,3,4});
+            choices("Iskuja",70,step.repeats,{1,2,3,4,6,8});
+            choices("Ajoitus",80,step.micro,{-24,-12,-6,0,6,12,24});
+            choices("Sävelaskel / isku",90,step.slide,{-12,-2,-1,0,1,2,12});
+            choices("Katkaisu (0 = pois)",100,step.cut,{0,6,12,24,48});
+            m.showMenuAsync(PopupMenu::Options(),[s=Component::SafePointer<Editor>(this),p](int id){
                 if(!s || !id) return;
-                if(id==3) s->start(s->pos.row); else s->eraseTool=id==2;
+                if(id==3) s->start(p.row);
+                else if(id<3) s->eraseTool=id==2;
+                else {
+                    s->history.remember(s->song);
+                    auto& l=s->song.lanes[p.lane];
+                    auto& a=s->song.steps[p.lane][p.row];
+                    int i=id%10-1;
+                    switch(id/10) {
+                        case 1: l.length=std::array{3,5,7,8,12,16,24,32}[i];break;
+                        case 2: l.period=std::array{48,64,96,144,192}[i];break;
+                        case 3: l.swing=i*8;break;
+                        case 4: l.jitter=std::array{0,2,4,8,16}[i];break;
+                        case 5: a.chance=i*25;break;
+                        case 6: a.every=i+1; a.phase=i;break;
+                        case 7: a.repeats=std::array{1,2,3,4,6,8}[i];break;
+                        case 8: a.micro=std::array{-24,-12,-6,0,6,12,24}[i];break;
+                        case 9: a.slide=std::array{-12,-2,-1,0,1,2,12}[i];break;
+                        case 10: a.cut=std::array{0,6,12,24,48}[i];break;
+                    }
+                }
                 s->repaint();
             });
             return;

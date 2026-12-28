@@ -1,7 +1,7 @@
 name: Ruutu
 on:
   push:
-    paths: ['tools/ruutu/**', 'include/sequence/**', '.github/workflows/ruutu.yml', 'tests/clock_test.cpp']
+    branches: ['kehitys/ruutu']
   workflow_dispatch:
 permissions:
   contents: read
