@@ -16,8 +16,18 @@ class Editor final : public AudioAppComponent, private Timer, private MidiInputC
     TrackerView grid{0,0,16,192,48};
     std::optional<Note> original;
     Handle handle{};
+    int previous=-1;
     bool automation=false, eraseTool=false, piano=false;
     int octave=3, play=-1;
+    std::array<int,tracks> heads{-1,-1,-1,-1};
+    int head() const { return heads[pos.lane]; }
+    void updateHeads() {
+        for(int t=0;t<tracks;t++) {
+            const auto& l=song.lanes[t];
+            int current=int((pulse/l.period)%l.length);
+            if(heads[t]!=current) {heads[t]=current; repaint();}
+        }
+    }
     TextButton view{"Pianorulla"}, transport{"F6  Soita"}, back{"Kumoa"}, forward{"Tee uudelleen"};
     ComboBox input,output;
     Slider tempo;
@@ -42,14 +52,17 @@ class Editor final : public AudioAppComponent, private Timer, private MidiInputC
     void stop() {
         stopTimer(); levels={};
         for(auto& h:held) h.store(0);
-        if(target) for(int i=1;i<=tracks;++i) target->sendMessageNow(MidiMessage::allNotesOff(i));
+        clockwork.stop([this](Event e){
+            if(target) target->sendMessageNow(MidiMessage::noteOff(e.lane+1,e.key));
+        });
+        heads.fill(-1);
         play=-1;
         transport.setButtonText("F6  Soita");
         repaint();
     }
     void start(int at) {
         stop();
-        play=at; pulse=at*96; clockwork.reset(pulse);
+        play=at; pulse=at*song.lanes[pos.lane].period; clockwork.reset(pulse); updateHeads();
         due=Time::getMillisecondCounterHiRes();
         transport.setButtonText("F8  Seis");
         startTimerHz(200);
@@ -119,16 +132,26 @@ public:
         g.setOrigin(12,110);
         auto bar=[&](int x,int y,int w,int h,uint32 c){g.setColour(Colour(c));g.fillRect(x,y,w,h);};
         for(int r=0;r<rows;r++) {
-            auto c=r==play?0xff285f56u:r==pos.row?0xff354a68u:r%4?0xff182331u:0xff223044u;
+            auto c=r==pos.row?0xff354a68u:r%4?0xff182331u:0xff223044u;
             if(!piano) {
                 bar(0,r*16,816,15,c);
                 label(String(r).paddedLeft('0',2),6,r*16,40);
                 for(int t=0;t<tracks;t++) {
                     int x=48+192*t;
+                    if(r>=song.lanes[t].length) bar(x,r*16,190,15,0xff10151c);
+                    if(r==heads[t]) bar(x,r*16,190,15,0xff285f56);
                     if(r==pos.row && t==pos.lane) bar(x,r*16,190,15,0xff376591);
+                    if(r==heads[t]) bar(x,r*16,3,15,0xffffbd6c);
                     String s;
                     song.clip.starts(r,t,[&](const Note& n){s+=String(noteName(n.key))+" ";});
-                    label(s.isEmpty()?"...":s,x+6,r*16,182);
+                    const auto& fx=song.steps[t][r];
+                    String detail;
+                    if(fx.repeats>1) detail+=" x"+String(fx.repeats);
+                    if(fx.chance<100) detail+=" "+String(fx.chance)+"%";
+                    if(fx.every>1) detail+=" /"+String(fx.every);
+                    if(fx.micro || fx.slide || fx.cut) detail+=" *";
+                    label(s.isEmpty()?"...":s,x+6,r*16,detail.isEmpty()?182:102);
+                    label(detail,x+111,r*16,78);
                 }
             } else {
                 int key=roll.highestKey-r;
@@ -142,19 +165,26 @@ public:
                 bar(48+int(b.x),int(b.y),int(b.w)-1,15,0xff78dac3);
             },pos.lane);
             bar(48+pos.row*24,0,2,512,0xff8cbfff);
-            if(play>=0) bar(48+play*24,0,3,512,0xffffbd6c);
+            if(head()>=0) bar(48+head()*24,0,3,512,0xffffbd6c);
         }
         label("CC 74   /   Piirrä hiirellä     •     Oikea painike avaa työkalut     •     Rulla vierittää sävelkorkeutta",4,521,810);
         for(int r=0;r<rows;r++) {
             int h=song.cutoff[pos.lane][r];
             bar(48+r*24,544,22,128,0xff233040);
-            bar(48+r*24,672-h,22,h,r==play?0xffffbd6cu:0xff68baadu);
+            bar(48+r*24,672-h,22,h,r==head()?0xffffbd6cu:0xff68baadu);
         }
+        const auto& l=song.lanes[pos.lane];
+        label("Rivi "+String(pos.row)+"   /   Pituus "+String(l.length)+"   /   Nopeus "+String(96.0/l.period,2)+"x",480,680,330);
         label(eraseTool?"Pyyhekumi":"Kynä   /   Siirrä keskeltä, venytä reunasta",4,680,600);
     }
     void mouseDown(const MouseEvent& e) override {
         focus(); original.reset(); automation=false;
         if(e.mods.isPopupMenu()) {
+            int x=e.x-60, y=e.y-110;
+            if(x>=0 && x<768 && y>=0 && y<512) {
+                if(piano) pos.row=x/24;
+                else pos={y/16,x/192};
+            }
             PopupMenu m;
             m.addItem(1,"Kynä / siirto / venytys"); m.addItem(2,"Pyyhekumi"); m.addItem(3,"Soita kursorista");
             auto p=pos;
@@ -206,7 +236,7 @@ public:
         }
         int x=e.x-60,y=e.y-110;
         if(x<0 || x>=768 || y<0) return;
-        if(y>=544 && y<672) {automation=true; history.remember(song); mouseDrag(e);return;}
+        if(y>=544 && y<672) {automation=true; previous=-1; history.remember(song); mouseDrag(e);return;}
         if(y>=512) return;
         if(!piano) {
             if(auto p=grid.hit(x+48,y,rows,tracks)) pos=*p;
@@ -225,7 +255,15 @@ public:
         repaint();
     }
     void mouseDrag(const MouseEvent& e) override {
-        if(automation) song.cutoff[pos.lane][std::clamp((e.x-60)/24,0,31)]=std::clamp(781-e.y,0,127);
+        if(automation) {
+            auto& line=song.cutoff[pos.lane];
+            int r=std::clamp((e.x-60)/24,0,31), value=std::clamp(781-e.y,0,127);
+            if(previous>=0 && previous!=r) {
+                for(int i=std::min(previous,r)+1;i<std::max(previous,r);i++)
+                    line[i]=line[previous]+(value-line[previous])*(i-previous)/(r-previous);
+            }
+            line[r]=value; previous=r;
+        }
         else if(original) {
             auto n=roll.drag(*original,handle,e.getDistanceFromDragStartX(),e.getDistanceFromDragStartY(),rows);
             if(n) song.clip.replace(*n);
@@ -261,8 +299,7 @@ void Editor::timerCallback() {
     double ms=15000.0/(tempo.getValue()*96);
     if(now-due>250) {stop();return;}
     while(now>=due) {
-        int row=int((pulse/96)%rows);
-        if(play!=row) {play=row; repaint();}
+        updateHeads();
         clockwork.tick(pulse++,song.clip,song.lanes,[this](int t,int r){
             auto s=song.steps[t][r];
             s.cc=74; s.value=song.cutoff[t][r];

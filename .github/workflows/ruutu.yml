@@ -1,7 +1,7 @@
 name: Ruutu
 on:
   push:
-    branches: ['kehitys/ruutu']
+    paths: ['tools/ruutu/**', 'include/sequence/**', '.github/workflows/ruutu.yml', 'tests/clock_test.cpp', 'tests/ruutu_test.cpp']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,8 +12,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S tools/ruutu -B build -A x64
       - run: cmake --build build --config Release --parallel
+      - run: |
+          New-Item -ItemType Directory dist
+          Copy-Item build/Ruutu_artefacts/Release/Ruutu.exe dist/
+          Copy-Item tools/ruutu/README.md dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Ruutu-Windows
-          path: build/Ruutu_artefacts/Release/Ruutu.exe
+          path: dist/
           if-no-files-found: error
+  sequence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for test in sequence clock ruutu; do
+            g++ -std=c++17 -Wall -Wextra -pedantic -fsanitize=address,undefined -Iinclude tests/${test}_test.cpp -o check
+            ./check
+          done
