@@ -18,8 +18,8 @@
 //                  ylittää ykkösen: aggressiivinen, kirkuva itseoskillointi
 //   Vcs3           EMS VCS3: kytketty diodiporras, ohut (AC-kytketty lähtö), huojuva ja epävakaa,
 //                  itseoskilloi siniä
-//   ZPlane         E-mu Z-plane -henkinen (digitaalinen): seitsemän osan muodot, kolme akselia
-//                  (morph, taajuus, transform), sisäinen saturaatio; 11 "kuutiota"
+//   ZPlane         E-mu Z-plane -henkinen (digitaalinen): seitsemän osan muodot, perussäädöt
+//                  (morph, taajuus, transform), sisäinen saturaatio; 23 mallia, uusissa XY
 //   SergeVcfq      Serge Variable Q VCF: kaistanpäästöpainotteinen, Q hyvin korkealle, pingattava
 //
 // Yhteiset ominaisuudet ("aito analoginen"):
@@ -28,7 +28,7 @@
 //   * epälineaarisuudet ovat piirin omissa kohdissa (asteet, takaisinkytkentä, kiskot),
 //     ei pelkkää säröä perään
 //   * pieni kohinapohja, jotta itseoskillointi käynnistyy kuten oikeassa laitteessa
-//   * 2x ylinäytteistys (ZPlanea lukuun ottamatta), viive latency() (31 näytettä)
+//   * 2x ylinäytteistys, viive latency() (31 näytettä)
 //   * process(x, fmOkt): cutoffin ääninopeuksinen modulaatio oktaaveina (audio-FM)
 //
 // Rajapinta kaikille: prepare(fs, siemen), reset(), setCutoff(Hz), setResonance(0..1),
@@ -687,8 +687,8 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// E-mu Z-plane -henkinen morphaava suodin (digitaalinen, peruskellossa), versio 2.
-// Seitsemän parametrista osaa (taajuus, Q, dB) kuten alkuperäisessä, kolme akselia:
+// E-mu Z-plane -henkinen morphaava suodin (2x), versio 3.
+// Seitsemän parametrista osaa (taajuus, Q, dB). Uudet mallit käyttävät myös setY(0..1).
 //   morph      (setMorph 0..1)     muodosta A muotoon B (taajuus ja Q logaritmisesti)
 //   taajuus    (setCutoff)         siirtää koko muotoa (1 kHz = muodon omat taajuudet); kun cutoffiksi
 //                                  annetaan soitettu nuotti, "Harmoninen kampa" seuraa yläsäveliä
@@ -700,12 +700,24 @@ public:
     static constexpr int kSections = 7;
     struct Peak { double f, q, db; };
     struct Frame { Peak p[kSections]; double lp; };
-    struct Cube { const char* name; Frame a, b; };
-    static int numCubes() { return 11; }
+    struct Cube { const char* name; Frame a, b, c {}, d {}; };
+    static constexpr int liftMode = 16;
+    static constexpr Frame shape (std::array<double, 7> f, double q, std::array<double, 7> gain, double lp)
+    {
+        Frame r {};
+        for (int i = 0; i < kSections; ++i) r.p[i] = { f[i], q, gain[i] };
+        r.lp = lp;
+        return r;
+    }
+    static constexpr Frame liftFrame (double y)
+    {
+        return shape ({90,180,360,720,1440,2880,5760}, 4 + 10*y, {12,12,12,12,12,12,12}, 13000);
+    }
+    static constexpr int numCubes() { return 23; }
     static const Cube& cube (int i)
     {
         static constexpr Peak F { 1000, 1, 0 };   // tasainen osa (ohi)
-        static const Cube c[11] = {
+        static constexpr Cube c[numCubes()] = {
             { "Vokaali A-U", { { { 800, 6, 14 }, { 1150, 7, 10 }, { 2900, 8, 8 }, F, F, F, F }, 6000 },
                              { { { 330, 6, 14 }, { 700, 7, 10 }, { 2550, 8, 6 }, F, F, F, F }, 3500 } },
             { "Faasari", { { { 300, 4, -24 }, { 900, 4, -24 }, { 2700, 4, -24 }, F, F, F, F }, 16000 },
@@ -728,8 +740,67 @@ public:
             { "Partatera", { { { 90, 1.5, 6 }, { 700, 1, -15 }, { 2500, 14, 16 }, { 4000, 14, 14 }, { 6500, 14, 12 }, { 300, 2, -4 }, F }, 14000 },
                            { { { 90, 1.5, 4 }, { 400, 1, -15 }, { 1200, 18, 18 }, { 3000, 18, 16 }, { 5000, 18, 14 }, { 8000, 6, 6 }, F }, 16000 } },
             { "Radiokaaos", { { { 1200, 3, 18 }, { 200, 0.7, -24 }, { 5000, 0.7, -24 }, { 2400, 6, 8 }, { 700, 8, 6 }, F, F }, 4500 },
-                            { { { 150, 1, 6 }, { 9000, 1.2, 8 }, { 2000, 3, -10 }, { 600, 2, 3 }, { 4500, 4, 5 }, F, F }, 18000 } } };
-        return c[std::clamp (i, 0, 10)];
+                            { { { 150, 1, 6 }, { 9000, 1.2, 8 }, { 2000, 3, -10 }, { 600, 2, 3 }, { 4500, 4, 5 }, F, F }, 18000 } },
+            // 11–22. Alarivi A→B, ylärivi C→D. Taajuudet hertseinä, Q, dB, alipäästö.
+            { "Kissan suu",
+              shape ({310,650,990,1450,2200,3200,4600}, 3, {7,4,-9,3,-7,2,-7}, 2300),
+              shape ({750,1420,2160,2750,3460,4400,6000}, 4, {9,8,-4,4,6,2,-3}, 8400),
+              shape ({240,480,840,1200,1840,2600,3500}, 5, {10,6,-12,7,-6,5,-3}, 3300),
+              shape ({900,1850,2600,3300,4200,6100,8300}, 6, {10,9,-7,8,7,5,3}, 12500) },
+            { "Nenäontelo",
+              shape ({300,550,850,1420,2100,3200,4600}, 2, {2,3,1,1,2,1,1}, 9500),
+              shape ({280,510,900,1300,1880,2630,3750}, 5, {11,-18,8,-12,6,-9,5}, 5300),
+              shape ({430,820,1100,1950,2470,3470,5400}, 3, {5,6,3,-4,4,2,3}, 12000),
+              shape ({440,700,1190,1820,2400,3170,5200}, 8, {12,-22,10,-16,8,-14,5}, 8000) },
+            { "Peltipurkki",
+              shape ({560,940,1690,2440,3450,5300,7300}, 15, {11,12,10,9,10,7,6}, 13500),
+              shape ({95,163,282,455,631,980,1370}, 12, {14,10,12,9,7,5,4}, 3600),
+              shape ({480,1080,1520,2900,3900,6250,8800}, 6, {9,7,-9,14,6,-8,8}, 15500),
+              shape ({81,185,304,378,820,1260,2170}, 5, {13,8,-11,11,8,-9,6}, 6200) },
+            { "Ontto puu",
+              shape ({390,721,1130,1900,2800,3800,5100}, 5, {8,9,-5,7,3,-6,2}, 5600),
+              shape ({92,205,340,540,730,1150,1770}, 7, {12,10,-8,8,4,-7,3}, 2300),
+              shape ({520,970,1350,2150,3130,4350,6120}, 9, {10,11,-7,9,5,-6,5}, 9300),
+              shape ({132,285,510,833,1240,1680,2230}, 11, {12,9,-9,10,6,-6,4}, 4700) },
+            { "Haamukuoro",
+              shape ({310,341,780,843,2180,2880,4100}, 7, {9,7,8,6,-8,6,3}, 4100),
+              shape ({690,742,1200,1260,1840,3090,3800}, 8, {10,7,9,6,-7,7,4}, 7000),
+              shape ({280,390,1660,1910,2480,3350,5300}, 10, {7,10,6,9,-10,8,4}, 8300),
+              shape ({530,810,2280,2500,3050,4130,6500}, 9, {8,10,8,9,-9,8,6}, 11000) },
+            // Hississä X kiertää, Y määrää kaistojen välin ja terävyyden.
+            { "Spektrihissi", liftFrame (0), liftFrame (0), liftFrame (1), liftFrame (1) },
+            { "Särkyvä harmonia",
+              shape ({220,440,660,880,1100,1320,1540}, 15, {10,10,10,10,9,9,9}, 5600),
+              shape ({220,474,608,997,1021,1490,1960}, 16, {9,11,10,8,7,10,11}, 8500),
+              shape ({220,660,1100,1540,1980,2420,2860}, 12, {9,11,10,9,9,9,8}, 7600),
+              shape ({185,587,1350,1610,2350,3250,4510}, 18, {9,11,12,8,11,10,9}, 12000) },
+            { "Sointupilvi",
+              shape ({220,262,330,440,523,659,880}, 19, {10,11,11,9,8,9,8}, 3500),
+              shape ({220,277,330,415,554,659,831}, 19, {10,11,11,9,8,9,8}, 4200),
+              shape ({220,294,392,587,784,1175,1568}, 19, {10,11,11,9,8,9,8}, 6000),
+              shape ({220,330,494,659,988,1319,1976}, 19, {10,11,11,9,8,9,8}, 7000) },
+            { "Musta aukko",
+              shape ({87,180,355,700,1410,2850,5700}, 5, {8,8,8,8,8,8,8}, 12500),
+              shape ({700,700,700,700,700,700,700}, 6, {2,2,2,2,2,2,2}, 2100),
+              shape ({160,290,630,1450,3070,5950,11300}, 8, {-9,-9,-9,-9,-9,-9,-9}, 15500),
+              shape ({1450,1450,1450,1450,1450,1450,1450}, 4, {-4,-4,-4,-4,-4,-4,-4}, 8500) },
+            { "Käänteinen vokaali",
+              shape ({800,1150,2900,3600,4550,5900,7600}, 4, {-21,-16,-13,4,-6,3,-3}, 12500),
+              shape ({330,700,2550,3250,4200,5100,6400}, 4, {-21,-16,-13,4,-6,3,-3}, 8200),
+              shape ({480,1900,2580,3070,3940,5150,7200}, 6, {-22,-18,-16,5,-9,5,-6}, 14500),
+              shape ({270,2350,3200,3880,4410,6200,8000}, 6, {-22,-18,-16,5,-9,5,-6}, 15500) },
+            { "Ruostuminen",
+              shape ({270,540,810,1080,1350,1620,1890}, 6, {7,6,6,5,5,4,4}, 6000),
+              shape ({244,637,883,1209,1691,2750,3951}, 14, {9,-15,11,-13,11,-10,9}, 11200),
+              shape ({390,780,1170,1560,1950,2340,2730}, 9, {9,7,7,6,6,5,5}, 7700),
+              shape ({285,833,1503,2167,3290,5470,8710}, 18, {-17,12,-12,14,-13,12,11}, 16000) },
+            { "Unikone",
+              shape ({175,336,575,890,1640,2880,4550}, 1.4, {5,-8,7,-9,6,-7,4}, 4200),
+              shape ({420,655,1030,1840,2710,4140,7870}, 2.2, {7,-12,8,-10,6,-6,5}, 9800),
+              shape ({108,295,430,750,1420,1910,3150}, 3, {-7,8,-10,9,-8,6,-8}, 3100),
+              shape ({266,770,1450,2100,3860,5630,9350}, 2, {-10,9,-10,8,-10,7,-6}, 13200) }
+        };
+        return c[std::clamp (i, 0, numCubes() - 1)];
     }
 
     // Versio 2.1 (5.12.2026): ydin 2x-ylinäytteistettynä kuten muutkin (ennen peruskellossa, jolloin osien välinen
@@ -739,6 +810,7 @@ public:
     void setCutoff (double hz) { cutoff = hz; }
     void setResonance (double r) { res = std::clamp (r, 0.0, 1.0); }
     void setDrive (double d) { drive = std::clamp (d, 0.0, 1.0); }
+    void setY (double y) { axisY = std::clamp (y, 0.0, 1.0); }
     void setMode (int c) { cubeIdx = std::clamp (c, 0, numCubes() - 1); }
     void setMorph (double m) { morph = std::clamp (m, 0.0, 1.0); }
     void setAnalog (double) {}
@@ -783,6 +855,7 @@ private:
     std::array<Bq, kSections> bq;
     an::Tpt1 lp;
     double fs = 48000, cutoff = 1000, res = 0.3, drive = 0, morph = 0;
+    double axisY = 0;
     int cubeIdx = 0, ctl = 0, nActive = kSections;
 
     void update (double fmOct)
@@ -791,14 +864,36 @@ private:
         const double shift = std::log2 (std::max (20.0, cutoff) / 1000.0) + fmOct;
         const double qMul = 0.5 + 2.5 * res;
         const double dbMul = 0.6 + 0.8 * res;
+        const bool xy = C.c.lp > 0;
+        auto blend = [&] (double a, double b, double c, double d) {
+            const double low = a * (1 - morph) + b * morph;
+            return !xy || axisY == 0 ? low : low * (1 - axisY) + (c * (1 - morph) + d * morph) * axisY;
+        };
+        auto logBlend = [&] (double a, double b, double c, double d) {
+            return blend (std::log2 (a), std::log2 (b), xy ? std::log2 (c) : 0, xy ? std::log2 (d) : 0);
+        };
         int n = 0;
         for (int i = 0; i < kSections; ++i)
         {
             const auto& A = C.a.p[i]; const auto& B = C.b.p[i];
-            if (A.db == 0.0 && B.db == 0.0) continue;        // tasainen osa molemmissa: ohitetaan
-            const double f = std::exp2 (std::log2 (A.f) * (1 - morph) + std::log2 (B.f) * morph + shift);
-            const double q = std::exp2 (std::log2 (A.q) * (1 - morph) + std::log2 (B.q) * morph) * qMul;
-            const double db = (A.db * (1 - morph) + B.db * morph) * dbMul;
+            const auto& U = C.c.p[i]; const auto& V = C.d.p[i];
+            if (A.db == 0 && B.db == 0 && U.db == 0 && V.db == 0) continue;
+            double f, db;
+            const double q = std::exp2 (logBlend (A.q, B.q, U.q, V.q)) * qMul;
+            if (cubeIdx == liftMode)
+            {
+                // Jokainen kaista kiertää itsenäisesti. Taajuuden palautus tapahtuu nollavahvistuksella.
+                double t = (morph == 1 ? 0 : morph) + i / double (kSections);
+                t -= std::floor (t);
+                const double window = std::sin (kPi * t);
+                f = 850 * std::exp2 ((t - .5) * (5 + 2 * axisY) + shift);
+                db = A.db * dbMul * window * window;
+            }
+            else
+            {
+                f = std::exp2 (logBlend (A.f, B.f, U.f, V.f) + shift);
+                db = blend (A.db, B.db, U.db, V.db) * dbMul;
+            }
             // Nyquistin yli menevä osa vaimennetaan (ei ohiteta: osien järjestys ja tila pysyvät)
             const double fade = f > 0.4 * fs ? std::max (0.0, 1.0 - (f - 0.4 * fs) / (0.05 * fs)) : 1.0;
             bq[(size_t) n].peak (f, q, db * fade, fs);
@@ -806,7 +901,7 @@ private:
         }
         if (n < nActive) for (int i = n; i < nActive; ++i) bq[(size_t) i].reset();
         nActive = n;
-        const double lpf = std::exp2 (std::log2 (C.a.lp) * (1 - morph) + std::log2 (C.b.lp) * morph + shift);
+        const double lpf = std::exp2 (logBlend (C.a.lp, C.b.lp, C.c.lp, C.d.lp) + shift);
         lp.set (an::gOf (lpf, fs));
     }
 };
@@ -861,6 +956,7 @@ public:
     void reset() { moog.reset(); sem.reset(); ms20.reset(); ir.reset(); pol.reset(); wasp.reset(); sp.reset(); vcs.reset(); zp.reset(); serge.reset(); ms20o.reset(); mrg.reset(); }
     void setType (int t) { if (t != type) { type = std::clamp (t, 0, (int) cClassicCount - 1); reset(); } }
     int getType() const { return type; }
+    void setZPlaneY (double y) { zp.setY (y); }
     // kaikki asetukset kerralla; mode tulkitaan suodinkohtaisesti, morph = SEM:n LP-lovi-HP ja Z-planen morph
     void set (double cutoff, double res, double drive, int mode, double morph, double analog)
     {

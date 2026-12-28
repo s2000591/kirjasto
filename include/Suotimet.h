@@ -69,6 +69,12 @@ public:
         else if (t >= tMuovi12 && t <= tMuoviMoog) { muo.setMode (t - tMuovi12); muo.reset(); }
         else kat.reset();
     }
+    // Aseta ennen set()-kutsua. Luonne ohjaa X-akselia. Oletus on vanha Vokaali A-U.
+    void setZPlane (int model, double y = 0)
+    {
+        zModel = std::clamp (model, 0, ZPlane::numCubes() - 1);
+        cls.setZPlaneY (y);
+    }
     int getType() const { return type; }
     void reset() { const int t = type; type = -1; setType (t < 0 ? 0 : t); }
     void set (double c, double reso, double drive, double luonne, double analog)
@@ -89,7 +95,7 @@ public:
                 ar.setVowel (1.0 - v); ar.setSharpness (reso); ar.setBabble (luonne); ar.setRadio (drive);
                 break;
             }
-            default: cls.set (c, type == tSerge ? 0.7 * reso : reso, drive, 0, luonne, analog); break;
+            default: cls.set (c, type == tSerge ? 0.7 * reso : reso, drive, type == tZPlane ? zModel : 0, luonne, analog); break;
         }
     }
     double process (float x)
@@ -125,6 +131,7 @@ private:
                                           0.97, 0.82, 0.75, 2.7, 1.8, 1.0, 0.51, 0.46, 1.11, 0.6, 1.0, 1.0 };
         return g[std::clamp (t, 0, (int) tCount - 1)];
     }
+    int zModel = 0;
     ClassicFilter cls;
     KumiankkaFilter kum;
     VillapaitaFilter vil;
