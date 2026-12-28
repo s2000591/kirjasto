@@ -36,7 +36,7 @@ joka näytteellä. Sisäinen näytetaajuus on kaksinkertainen. Kuivassa
 rinnakkaisreitissä huomioi 31 näytteen viive ja jätä korostuksille tilaa.
 Aja yhteinen turvaketju pluginin viimeisenä vaiheena.
 
-## Kaikki 26 ideaa
+## Kaikki 29 ideaa
 
 Numero tarkoittaa toteutettua mallia. Muut ovat jatkoideoita. Nykyiset vasteet
 on suunniteltu käsin. Nimet kuvaavat tavoiteltua sointia ja liikettä.
@@ -53,7 +53,10 @@ on suunniteltu käsin. Nimet kuvaavat tavoiteltua sointia ja liikettä.
 | 20 Käänteinen vokaali | A–U lovina | Yläreunassa E–I. Alkuperäisen vokaalin kanssa vastakkaiset painotukset |
 | 21 Ruostuminen | Harmonisesta epäsäännölliseksi metalliksi | Terävämpi yläpää ja piikkien vaihtuminen loviksi |
 | 22 Unikone | Leveät, vaeltavat painotukset | Korostusten ja varjojen paikat vaihtuvat |
-| Magneettinauha | Taajuusvaste taipuu ja yläpää murenee | Kokeile yhteistä hidasta vetoa ja nopeaa paikallista huojuntaa |
+| 23 Magneettinauha | Alapään korostus siirtyy ja yläpää vaimenee | Kuluminen syventää keskialueen lovia. Huojunta tulee erikseen Jousen Patinasta |
+| 27 Putkiradio | Lämpimästä kotelosta kapeaan radiokaistaan | Keskialueen resonanssit erottuvat |
+| 28 Aavejouset | Harmonisen sarjan pohja nousee 110 → 165 Hz | Parittomien osasävelten korostukset muuttuvat loviksi |
+| 29 Revontulet | Alhaalla kaistat nousevat, ylhäällä laskevat | Korostukset vaihtuvat loviksi lähes neutraalin keskikohdan kautta |
 | Radioteleskooppi | Kapeat resonanssit etsivät signaalia | Pysäytä haku hetkeksi, kun kaistan energia kasvaa |
 
 Spektrihissi on erikoistapaus. X on vaihe. Aja saha 0–1 esimerkiksi kahdeksassa
@@ -78,7 +81,7 @@ tulosta. Kokeile myös kohinaa, jousipadia ja sointujen jälkikaikua.
 | Petoeläin | Pennusta suureksi kuvitteelliseksi pedoksi |
 | Sähinä | Hengityksestä vihaiseksi sihinäksi kohinan avulla |
 | Kidukset | Ilmasta vedenalaiseksi, liikkuvia onteloresonansseja |
-| Kaksoiskurkku | Yhdestä resonanssijärjestelmästä kahteen eri suuntiin liikkuvaan |
+| 24 Kaksoiskurkku | X avaa suuta. Y tuo toisen, vastakkaiseen suuntaan liikkuvan resonanssiryhmän |
 
 Miaussa kokeile X-ohjausta suun avautumisesta ja Y-ohjausta paineesta tai
 äänekkyydestä. Vertaa suodatusta ennen nykyisiä formantteja ja niiden jälkeen
@@ -94,10 +97,10 @@ Miaun omaan koodiin ei tehty muutoksia tässä kokeessa.
 |---|---|
 | 13 Peltipurkki | Pienestä purkista öljytynnyriin. Y tuo lommoja, lovia ja vaimennusta |
 | 14 Ontto puu | Kuivasta kapulasta onttoon runkoon. Y kirkastaa ja pidentää sointia |
-| Lasimalja | Paksusta lasista ohueen kristalliin |
+| 25 Lasimalja | X vaihtaa paksusta ohueen lasiin. Y erottaa kaksi lähekkäistä resonanssiparia |
 | Jousiteräs | Jäykästä levystä värähteleväksi jouseksi |
 | Keramiikka | Saviruukusta posliinikuppiin |
-| Jää | Paksusta jääkentästä ohueksi heliseväksi jääksi |
+| 26 Jää | X nostaa painotusta jääkentästä ohueen jäähän. Y terävöittää vuorottelevia lovia ja piikkejä |
 | Kalvo | Löysästä rummunkalvosta kireäksi |
 | Simpukankuori | Pienestä ontelosta suureen humisevaan onteloon |
 
@@ -138,3 +141,13 @@ RMS 0,052 tai huippu 0,77 sen mukaan kumpi rajoitti ensin.
 Testi vertaa valitsinta suoraan toteutukseen, tarkistaa vanhojen mallien
 riippumattomuuden Y:stä, uusien akselit, hissin päätepisteet ja moduloinnin
 22,05–192 kHz:n näytetaajuuksilla. Aiempi classics_test kattaa myös FM:n.
+
+## Jousivertailu 23–29
+
+`g++ -std=c++17 -O3 -Iinclude demos/render_patina.cpp -o render_patina`
+ja `./render_patina 27 < jousi.f32 > radio.f32` (POSIX, 48 kHz, lomitettu
+stereo, float32). Sama puhdas Jousi-otto jokaiselle suotimelle. X kulkee
+kosinikäyrällä edestakaisin ja Y alhaalta ylös koko otoksen aikana.
+Viive poistetaan alusta ja loppuun syötetään vastaava määrä nollia.
+Kaikki seitsemän mallia muokkaavat lähteen spektriä. Aavejouset ei lisää
+uusia soittajia eikä Putkiradio generoi asemakohinaa.

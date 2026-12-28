@@ -25,7 +25,7 @@ static double difference (int mode, double x1, double y1, double x2, double y2)
 
 int main()
 {
-    check (ZPlane::numCubes() == 23, "mallien lukumäärä", 0);
+    check (ZPlane::numCubes() == 30, "mallien lukumäärä", 0);
     for (int m = 0; m < ZPlane::numCubes(); ++m)
     {
         const double dy = difference (m, .23, 0, .23, 1);
