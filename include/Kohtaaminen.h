@@ -48,7 +48,7 @@ public:
         for (auto& b : hist) std::fill (b.begin(), b.end(), 0.0f);
         for (auto& b : echo) std::fill (b.begin(), b.end(), 0.0f);
         voc.reset(); for (auto& k : ks) k.clear();
-        g = env = 0; w = 0; froz = 0; frozLen = 0; since = 1 << 30; wasOn = false; hold[0] = hold[1] = 0; holdPh = 1; elp[0] = elp[1] = 0; tail = 0; tuned = 0;
+        g = env = 0; w = 0; froz = 0; frozLen = 0; since = 1 << 30; wasOn = false; hold[0] = hold[1] = 0; holdPh = 1; elp[0] = elp[1] = 0; tail = 0; tuned = 0; fx[0] = fx[1] = flp[0] = flp[1] = 0;
     }
     void set (int teko, double maara) { if (teko != verb) { verb = std::clamp (teko, 0, kTeot - 1); reset(); } amt = std::clamp (maara, 0.0, 1.0); }
     void setPitch (double muuttajaHz) { hz = std::clamp (muuttajaHz, 25.0, 4000.0); }
@@ -126,10 +126,17 @@ public:
                 }
                 case Taitto:
                 {
-                    const double dr = 1.0 + a * (2.0 + 7.0 * e), of = 0.8 * a * src;
-                    const double nl = std::sin (1.5707963 * (l * dr + of)) - std::sin (1.5707963 * of), nr = std::sin (1.5707963 * (r * dr + of)) - std::sin (1.5707963 * of);
-                    const double k = std::min (1.0, a * 2.0), c = 1.0 / std::pow (dr, 0.45);
-                    l += k * (nl * c - l); r += k * (nr * c - r);
+                    // Soinnuissa suuri määrä puuroutuu erotusääniksi, joten taitto kasvaa maltillisesti ja jyrkkyys rajataan.
+                    // Laskostuminen vaimennetaan antiderivaatalla (ADAA): sinin integraali on suljettu lauseke.
+                    const double dr = 1.0 + a * (1.2 + 3.6 * e), of = 0.35 * a * std::tanh (2.0 * src), k = std::min (1.0, a * 2.0), c = 1.0 / std::pow (dr, 0.45);
+                    const double in[2] = { l, r }; double* out[2] = { &l, &r };
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const double u = 1.5707963 * (in[ch] * dr + of), d = u - fx[ch];
+                        const double y = std::abs (d) > 1e-4 ? (std::cos (fx[ch]) - std::cos (u)) / d : std::sin (0.5 * (u + fx[ch]));
+                        fx[ch] = u; flp[ch] += 0.55 * (y - std::sin (1.5707963 * of) - flp[ch]);
+                        *out[ch] += k * (flp[ch] * c - in[ch]);
+                    }
                     break;
                 }
                 case Kaiku:
@@ -169,7 +176,7 @@ private:
     bool wasOn = false, frozOn = false;
     std::vector<float> hist[2], echo[2];
     size_t w = 0, mask = 7, frozAt = 0;
-    double froz = 0, frozLen = 0, kFr = 0, hold[2] {}, holdPh = 1, elp[2] {}, tail = 0, tuned = 0;
+    double froz = 0, frozLen = 0, kFr = 0, hold[2] {}, holdPh = 1, elp[2] {}, tail = 0, tuned = 0, fx[2] {}, flp[2] {};
     Vokooderi voc; KsString ks[2];
 };
 } // namespace kfx

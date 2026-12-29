@@ -60,6 +60,7 @@ int main()
         k.soittaja[2].isku.v = { 2, 0, 2, 0, 3, 0, 2, 1, 2, 0, 2, 0, 3, 0, 1, 1 }; int prev = -1; bool mono = true;
         for (double d = 0; d <= 1.0; d += 0.1) { k.tiheys = d; const int c = count(); mono = mono && c >= prev; prev = c; std::printf (" %d", c); } std::printf ("\n"); check (mono, "tiheys lisää nuotteja tasaisesti");
         k.tiheys = 0.9; k.vaihe = 1.0; bool rep = true; for (long t = 0; t < k.jakso; ++t) for (int p = 0; p < 3; ++p) { const bool x = k.askel (p, t, a), y = k.askel (p, t + k.jakso, b); rep = rep && x == y && (! x || (a.aste == b.aste && a.arpa == b.arpa && a.voima == b.voima)); } check (rep, "jokainen kierros samanlainen");
+        { Kaistat w; for (auto& q : w.soittaja) { q.isku.n = 5; q.isku.v = { 2, 0, 0, 3, 0 }; q.sidottu = true; } bool ok = w.seuraavaan (0, 0) == 18 && w.seuraavaan (0, 18) == 12; for (long t = 0; t < w.jakso; ++t) ok = ok && w.soi (0, t); Kohtaamiset<1> q; for (long t = 0; t < w.jakso; ++t) { q.tick (w, r, t); ok = ok && q.portti (0); } check (ok, "sidottu soittaja soi iskusta iskuun"); }
         k.vaihe = 0.0; k.tiheys = 0.5; bool bar = true; for (long t = 0; t < 8 * kTahti; ++t) bar = bar && k.askel (0, t, a) == k.askel (0, t + kTahti, b); check (bar, "vaihe 0: tahti toistuu");
     }
     std::printf ("Kohtaaminen\n");
@@ -80,6 +81,12 @@ int main()
         const bool ext = v == kfx::Kohtaaminen::Tarttuu || v == kfx::Kohtaaminen::Kimpoaa;
         check (fin && before < 1e-3, "läpinäkyvä ilman kohtaamista"); if (! ext) check (during > 0.1, "muuttaa ääntä kohdatessa");
         if (v == kfx::Kohtaaminen::Jaa) { const double a = amp (out, 58000, 12000, 130.81 * 3) + amp (out, 58000, 12000, 130.81 * 4), b2 = amp (out, 58000, 12000, 440); std::printf ("   jäätynyt: muuttajan yläsävelet %.3f, alkuperäinen sävel %.3f\n", a, b2); check (a > 0.05, "jäätynyt ääni soi muuttajan säveleen viritettynä"); }
+    }
+    {
+        // taitto: 3 kHz:n sinin taitto ei saa laskostua yläsävelten väliin
+        kfx::Kohtaaminen t; t.prepare (fs); t.set (kfx::Kohtaaminen::Taitto, 1); std::vector<double> y (72000); double p = 0, m = 0;
+        for (auto& v : y) { p += 3010 / fs; p -= std::floor (p); double l = 0.7 * std::sin (2 * M_PI * p), r = l; t.process (l, r, 0.3, true); v = l; m = std::max (m, std::abs (l)); }
+        const double h = amp (y, 24000, 48000, 3010) + 1e-9; double al = 0; for (double f : { 48000 - 3010.0 * 11, 48000 - 3010.0 * 13, 48000 - 3010.0 * 15 }) al = std::max (al, amp (y, 24000, 48000, std::abs (f))); std::printf ("   taiton laskostuminen %.1f dB\n", 20 * std::log10 (al / h)); check (al / h < 0.01, "taitto ei laskostu kuuluvasti (alle 15 kHz)");
     }
     {
         // ristikytkentä: molemmat muuttavat toisiaan, kaikki parit
