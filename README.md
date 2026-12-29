@@ -913,6 +913,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.12.2026
+- `Kaistat.h`: morfaus kahden kuvion välillä (`toinen`, `morfaus`): iskut vaihtuvat yksi kerrallaan, ykkönen viimeisenä.
 - `Kohtaaminen.h`: taittuu ei enää puuroudu kohinaksi soinnuissa (maltillisempi taitto, laskostumisen vaimennus ADAA:lla).
 - `Kaistat.h`: muoto-rivi, `sidottu` (nuotti kestää seuraavaan iskuun, ristihäivytettäviin sekvensseihin) ja `seuraavaan()`.
 - `Aaltotaulu.h`, `Haukku.h`, `Kaistat.h` ja `Kohtaaminen.h`: Kohtaus-syntikan palikat. Vanhoihin tiedostoihin ei koskettu.

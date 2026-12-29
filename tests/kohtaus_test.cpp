@@ -60,6 +60,12 @@ int main()
         k.soittaja[2].isku.v = { 2, 0, 2, 0, 3, 0, 2, 1, 2, 0, 2, 0, 3, 0, 1, 1 }; int prev = -1; bool mono = true;
         for (double d = 0; d <= 1.0; d += 0.1) { k.tiheys = d; const int c = count(); mono = mono && c >= prev; prev = c; std::printf (" %d", c); } std::printf ("\n"); check (mono, "tiheys lisää nuotteja tasaisesti");
         k.tiheys = 0.9; k.vaihe = 1.0; bool rep = true; for (long t = 0; t < k.jakso; ++t) for (int p = 0; p < 3; ++p) { const bool x = k.askel (p, t, a), y = k.askel (p, t + k.jakso, b); rep = rep && x == y && (! x || (a.aste == b.aste && a.arpa == b.arpa && a.voima == b.voima)); } check (rep, "jokainen kierros samanlainen");
+        {
+            Kaistat w; w.jakso = 4 * kTahti; w.vaihe = 0.6; w.soittaja[0].isku.v = { 3, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0 }; w.toinen[0].isku.v = { 3, 0, 2, 2, 0, 2, 2 }; w.toinen[0].isku.n = 7;
+            auto kuvio = [&] (double m) { w.morfaus = m; std::vector<int> v; Askel x; for (long t = 0; t < w.jakso; t += 6) v.push_back (w.askel (0, t, x)); return v; }; auto ero = [] (const std::vector<int>& x, const std::vector<int>& y) { int n = 0; for (size_t i = 0; i < x.size(); ++i) n += x[i] != y[i]; return n; };
+            const auto alku = kuvio (0), loppu = kuvio (1); auto ed = alku; int e = 0, suurin = 0; bool ykkonen = true, mon = true; for (int i = 1; i <= 40; ++i) { const auto q = kuvio (i / 40.0); suurin = std::max (suurin, ero (ed, q)); const int d = ero (alku, q); mon = mon && d >= e; e = d; ed = q; for (size_t b = 0; b < q.size(); b += 16) ykkonen = ykkonen && (i >= 37 || q[b] == 1); }
+            std::swap (w.soittaja, w.toinen); const auto b = kuvio (0); check (b == loppu && ed == loppu, "morfauksen päät ovat alkuperäiset kuviot"); std::printf ("   morfaus: eroa yhteensä %d iskua, kerralla enintään %d\n", e, suurin); check (mon && suurin <= 8, "iskut vaihtuvat vähitellen (enintään kaksi tahtia kohti)"); check (ykkonen, "ykkönen pysyy");
+        }
         { Kaistat w; for (auto& q : w.soittaja) { q.isku.n = 5; q.isku.v = { 2, 0, 0, 3, 0 }; q.sidottu = true; } bool ok = w.seuraavaan (0, 0) == 18 && w.seuraavaan (0, 18) == 12; for (long t = 0; t < w.jakso; ++t) ok = ok && w.soi (0, t); Kohtaamiset<1> q; for (long t = 0; t < w.jakso; ++t) { q.tick (w, r, t); ok = ok && q.portti (0); } check (ok, "sidottu soittaja soi iskusta iskuun"); }
         k.vaihe = 0.0; k.tiheys = 0.5; bool bar = true; for (long t = 0; t < 8 * kTahti; ++t) bar = bar && k.askel (0, t, a) == k.askel (0, t + kTahti, b); check (bar, "vaihe 0: tahti toistuu");
     }
