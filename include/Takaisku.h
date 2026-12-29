@@ -298,10 +298,13 @@ public:
             if(p.body==Kilpailu)gain*=c.life.gain(fb[i],80./fs,p.material);
             double z=isku::sat(.72*x+gain*fb[i]);
             double y=c.loop.process(z);
-            if(p.body==Solut||p.body==Kilpailu)y=.55*y+.45*bank(c,z,i);
+            // The modal bank has high narrow peaks. Feed the string back separately
+            // so that a single modal peak cannot drive every other mode to saturation.
+            double feedback=y;
+            if(p.body==Solut||p.body==Kilpailu)y=.68*y+.50*bank(c,z,i);
             if(p.body==HengitysRunko)y=.38*y+.62*c.breath.process(z,p.material);
-            c.last=isku::clean(y);
-            out=p.position==2?c.insert.process(c.last,p,fs):c.last;
+            c.last=isku::clean(feedback);
+            out=p.position==2?c.insert.process(y,p,fs):y;
             c.history.push(out);
         }
     }
