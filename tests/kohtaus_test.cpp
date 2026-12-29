@@ -54,6 +54,7 @@ int main()
         for (long t = 0; t < k.jakso; ++t) { m.tick (k, r, t); mem.push_back (m.muisti (0)); on.push_back (m.portti (0)); }
         int rises = 0; for (long t = 0; t < 35 * 6 * 2; ++t) rises += on[(size_t) t] && (t == 0 || ! on[(size_t) t - 1]); check (rises == 2, "kohtaaminen vain päällekkäin");
         bool same = true; for (long t : { 1000L, 77L, 1535L, 640L }) { n.tick (k, r, t); same = same && n.muisti (0) == mem[(size_t) t] && n.portti (0) == (bool) on[(size_t) t]; } check (same, "hyppy samaan kohtaan antaa saman muistin");
+        bool eq = true; { Kohtaamiset<1> q; for (long t = 0; t < k.jakso; ++t) { q.tick (k, r, t); eq = eq && q.portti (0) == (k.soi (0, t) && k.soi (1, t)); } } check (eq, "portti = molemmat soivat");
         m.tick (k, r, k.jakso); check (m.muisti (0) == mem[0], "muisti nollautuu jakson alussa");
         auto count = [&] { int c = 0; for (long t = 0; t < k.jakso; ++t) for (int p = 0; p < 3; ++p) c += k.askel (p, t, a); return c; };
         k.soittaja[2].isku.v = { 2, 0, 2, 0, 3, 0, 2, 1, 2, 0, 2, 0, 3, 0, 1, 1 }; int prev = -1; bool mono = true;

@@ -56,7 +56,9 @@ public:
     int teko() const { return verb; }
     double tarttuma() const { return verb == Tarttuu ? amt : 0.0; }                                       // 0..1: osuus sävelten välistä
     int kimmot() const { return verb == Kimpoaa && amt > 0.02 ? 2 + (int) std::lround (amt * 4.0) : 1; }  // iskuja nuotissa
-    bool hiljaa() const { return g < 1e-4 && tail < 1e-5; }
+    bool hiljaa() const { return g < 1e-4 && tail < 1e-5 && kFr < 1e-4; }
+    // Kevyt vaihtoehto process()-kutsulle, kun portti on kiinni ja hiljaa(): pitää vain historian ajan tasalla.
+    void lepaa (double l, double r) { hist[0][w] = (float) l; hist[1][w] = (float) r; echo[0][w] = echo[1][w] = 0.0f; w = (w + 1) & mask; wasOn = false; g = 0; if (since < (1 << 29)) ++since; }
 
     void process (double& l, double& r, double src, bool gate)
     {
@@ -80,7 +82,7 @@ public:
                 {
                     double yl, yr; voc.process (0.5 * (l + r), src, src, yl, yr);
                     const double k = std::min (1.0, a * 1.3);
-                    l += k * (soft (yl * 1.7) - l); r += k * (soft (yr * 1.7) - r);
+                    l += k * (0.75 * std::tanh (yl * 2.3) - l); r += k * (0.75 * std::tanh (yr * 2.3) - r);   // vokooderin tasonsäätö ylittää alkuiskussa: katto
                     break;
                 }
                 case Jaa:

@@ -63,6 +63,12 @@ struct Kaistat
     }
     long paikka (long t) const { const long j = std::max (kTahti, jakso); return ((t % j) + j) % j; }
 
+    // monesko askel soittajalla on menossa (kaistan r kohta on kohta (p, t) % r.n), esimerkiksi näyttöä varten
+    long kohta (int p, long t) const
+    {
+        const long c = paikka (t); const int reset = palautus (vaihe) * kTahti;
+        return (reset > 0 ? c % reset : c) / soittaja[(size_t) p].jako + (p == 0 ? 0 : (p == 1 ? 1 : -1) * kierto (vaihe) * (c / kTahti));
+    }
     // alkaako soittajan p nuotti tikillä t
     bool askel (int p, long t, Askel& a) const
     {
@@ -135,11 +141,16 @@ public:
     double muisti (int i) const { return mem[(size_t) i]; }     // 0 .. 12, palautuu hitaasti (puoliintuu noin 11 tahdissa)
 
 private:
-    void clear() { on.fill (false); rise.fill (false); mem.fill (0); }
+    void clear() { on.fill (false); rise.fill (false); mem.fill (0); left.fill (0); }
     void step (const Kaistat& k, const std::array<Suhde, N>& r, long t)
     {
-        bool s[kSoittajat]; for (int p = 0; p < kSoittajat; ++p) s[p] = k.soi (p, t);
-        Askel a; bool uusi[kSoittajat]; for (int p = 0; p < kSoittajat; ++p) uusi[p] = k.askel (p, t, a);
+        // sama tulos kuin Kaistat::soi (), mutta jäljellä oleva kesto kuljetetaan mukana: 16 tahdin kertaus maksaa alle 0,2 ms
+        bool s[kSoittajat], uusi[kSoittajat]; Askel a;
+        for (int p = 0; p < kSoittajat; ++p)
+        {
+            uusi[p] = k.askel (p, t, a); if (uusi[p]) left[(size_t) p] = a.pituus;
+            s[p] = left[(size_t) p] > 0; if (s[p]) --left[(size_t) p];
+        }
         for (size_t i = 0; i < N; ++i)
         {
             const bool g = s[r[i].kun] && s[r[i].kohde];
@@ -150,6 +161,7 @@ private:
     }
     std::array<bool, N> on {}, rise {};
     std::array<double, N> mem {};
+    std::array<int, kSoittajat> left {};
     long last = -2;
 };
 } // namespace kseq

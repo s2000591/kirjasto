@@ -815,6 +815,17 @@ Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen
 Testi `tests/muuntajat_test.cpp`: vokooderi seuraa modulaattorin spektriä ja hiljenee sen mukana, formantti ja
 levitys toimivat; autowah avaa tai sulkee kaikilla malleilla; siirtäjän sivunauhat ja takaisinkytkennän vakaus.
 
+## Kohtaus-palikat (`Aaltotaulu.h`, `Haukku.h`, `Kaistat.h`, `Kohtaaminen.h`, 29.12.2026)
+
+Alun perin [Kohtaus](https://github.com/s2000591/kohtaus)-syntikasta. Testi `tests/kohtaus_test.cpp`.
+
+| Palikka | Mitä |
+|---|---|
+| `kfx::Aaltopankki`, `kfx::AaltoOsk` | Kaistarajatut liukuvat aaltotaulut: 6 pankkia (Analoginen, Kurkku, Lasi, Digi, Urku, Myrkky) × 8 kehystä, jokainen yhtä voimakas. Yhteinen kopio noin 4 Mt: kutsu `Aaltopankki::get()` kerran prepare-vaiheessa. `set(pankki, kehys 0..1)`, `tick(f / fs)` |
+| `kfx::Haukku` | Koiran haukahdus soitettavana äänenä: glottispulssi, karheus, hengitys ja suun mukana liikkuvat formantit. `set(koko, rähinä, avoimuus, sävelisyys)`, `trigger(hz, kesto s, voima)`, `setPitch(hz)`. Sävelisyys 1 pysyy nuotissa (mitattu alle 5 senttiä) |
+| `kseq::Kaistat`, `kseq::Kohtaamiset` | Polymetrinen kaistasekvensseri kolmelle soittajalle. Kaikki on paikan funktiota: sama tikki antaa aina saman vastauksen, myös satunnaisuuden osalta. Makrot tiheys, vaihe ja pituus. `Kohtaamiset` kertoo, milloin kaksi soittajaa soi yhtä aikaa, ja laskee siitä kertymän, joka on sama, vaikka soitto alkaisi keskeltä |
+| `kfx::Kohtaaminen` | Kaksi ääntä, joista toinen muuttaa toista portin ollessa auki: murisee (vaihemodulaatio), puhuu (vokooderi), jäätyy (silmukka muuttajan sävelessä), väistää, soi (viritetyt kielet), taittuu, kaikuu, murenee. Tarttuu ja kimpoaa jäävät soittimen hoidettaviksi (`tarttuma()`, `kimmot()`). Portin ulkopuolella täysin läpinäkyvä, ristikytkentä pysyy vakaana. `set(teko, määrä)`, `setPitch(hz)`, `setEcho(s)`, `process(l, r, muuttaja, portti)` |
+
 ## Chip-palikat (`Chip.h`, nimiavaruus `kchip`)
 
 | Luokka | Mitä |
@@ -900,6 +911,9 @@ kerroinlaskulla.
 Setterit laskevat kertoimet (sisältää `tan`-kutsuja), joten kutsu niitä
 blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
+
+## Muutokset 29.12.2026
+- `Aaltotaulu.h`, `Haukku.h`, `Kaistat.h` ja `Kohtaaminen.h`: Kohtaus-syntikan palikat. Vanhoihin tiedostoihin ei koskettu.
 
 ## Muutokset 25.12.2026
 - `Kuikka.h`: Kuikka LP (kvinttiresonanssi ja erotusääni), ohje `docs/kuikka.md`, näyte `samples/kuikka_demo.mp3`.
