@@ -358,6 +358,7 @@ public:
         fs = sampleRate; st.prepare (fftSizeFor (2048, fs)); rng.seedWith (seed);
         const int nb = st.bins();
         S.assign ((size_t) nb, 0.0); P.assign ((size_t) nb, 0.0); sm.assign ((size_t) nb, 0.0); neg.assign ((size_t) nb, 0.0);
+        prefix.resize ((size_t) nb + 1);
         for (auto& p : ph) { p.assign ((size_t) nb, 0.0); for (auto& v : p) v = 2 * rv::kPi * rng.uni(); }
         reset();
     }
@@ -430,6 +431,7 @@ public:
     {
         fs = sampleRate; st.prepare (fftSizeFor (1024, fs)); rng.seedWith (seed);
         P[0].assign ((size_t) st.bins(), 0.0); P[1] = P[0];
+        env.resize ((size_t) st.bins()); prefix.resize ((size_t) st.bins() + 1);
         reset();
     }
     void reset() { st.reset(); }
