@@ -28,8 +28,7 @@ kanaville) → kova leikkuri ±1.0. Käyttö: `prepare(fs)`, `process(l, r, n)`.
 
 ## Käyttöliittymä (`ui/Tooltip.h`, nimiavaruus `kh::ui`, vaatii JUCEn)
 
-Isompi tooltip (17 pt, enintään 520 px leveä, vasemmalle tasattu). Kirjaston ainoa JUCEa
-käyttävä tiedosto: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::drawTooltip`
+Isompi tooltip (17 pt, enintään 520 px leveä, vasemmalle tasattu). JUCEa käyttävät vain `ui/`-kansion tiedostot: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::drawTooltip`
 (ohje tiedoston alussa).
 
 ## Suotimet (`KhFilters.h`, `AvaruusradioFilter.h`, nimiavaruus `kh`)
@@ -815,6 +814,39 @@ Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen
 Testi `tests/muuntajat_test.cpp`: vokooderi seuraa modulaattorin spektriä ja hiljenee sen mukana, formantti ja
 levitys toimivat; autowah avaa tai sulkee kaikilla malleilla; siirtäjän sivunauhat ja takaisinkytkennän vakaus.
 
+## Efektimoduuli (`Efektiketju.h`, `ui/EfektiPaneeli.h`, 29.12.2026)
+
+Valmis efektiosasto syntikkaan: viisi paikkaa sarjassa (**Väri → Liike → Outo → Viive → Kaiku**), kustakin yksi efekti
+kerrallaan. Yhteensä 63 efektiä tästä kirjastosta, tasot sovitettu. Jokaisessa paikassa Määrä, neljä nuppia ja
+Jäädytä. Vain valitut efektit ovat muistissa ja kuormittavat. Vaihto on häivytetty. Ensimmäinen käyttäjä: Kohtaus v0.4.0.
+
+JUCE-syntikkaan:
+
+```cpp
+#include "ui/EfektiPaneeli.h"
+kh::ui::lisaaEfektit (layout);                         // parametrit fx1_… fx5_… (tallentuvat apvts:n mukana)
+kh::ui::EfektiSilta fx { apvts };                      // prosessorin jäsen apvts:n jälkeen
+fx.prepare (sampleRate);                               // prepareToPlay
+fx.process (buffer, nuotit, n, ppq, bpm);              // processBlock, synan äänen jälkeen; nuotit matalimmasta ylös
+kh::ui::EfektiPaneeli paneeli { apvts };               // editori: addAndMakeVisible, vähintään 1000 × 380
+kh::ui::asetaEfektit (apvts, "outo=raepilvi:0.4 kaiku=levy:0.25");   // tehdaspresetti tekstinä
+```
+
+Ilman JUCEa ja omalla kaikulähetyksellä: ohje `Efektiketju.h`:n alussa. **Uudet efektit lisätään aina listan loppuun**:
+järjestysnumero on pysyvä. Tekstinä efekteillä on tunnus, ja tuntematon tunnus ohitetaan.
+Spektriefektien (Kuiskaaja, Varjo, Elämä) märkä tulee noin 40 ms myöhässä. Testi `tests/efektiketju_test.cpp`.
+
+### Rakeiset ja soivat efektit (`Rakeet.h`)
+
+| Luokka | Mitä |
+|---|---|
+| `kfx::Raepilvi` | Rakeita viimeisistä neljästä sekunnista: 8–600 ms, harvasta rapinasta pilveen, verho kantista kelloon. Rakeet voivat hyppiä oktaaveja, kvinttejä tai soitetun soinnun välejä. Jäädytys |
+| `kfx::Raerytmi` | Pilkkoo äänen tahdissa: toisto, takaperin, tiheä toisto, puolinopeus, vanha pala, oktaavi. Päätökset lasketaan biisin kohdasta, joten sama kohta kuulostaa aina samalta |
+| `kfx::Sointukielet` | Kahdeksan myötäsoivaa kieltä, jotka virittyvät soitettuun sointuun |
+
+Ideoita on otettu avoimien Mutable Instruments -moduulien vaihtofirmiksistä (Parasites, Kammerl Beat-Repeat). Koodi on omaa.
+Testi `tests/rakeet_test.cpp`.
+
 ## Kohtaus-palikat (`Aaltotaulu.h`, `Haukku.h`, `Kaistat.h`, `Kohtaaminen.h`, 29.12.2026)
 
 Alun perin [Kohtaus](https://github.com/s2000591/kohtaus)-syntikasta. Testi `tests/kohtaus_test.cpp`.
@@ -913,6 +945,7 @@ blokin välein tai esim. joka 16. näyte, ja silota parametrit itse.
 Yksi instanssi per ääni (polyfonisessa syntikassa).
 
 ## Muutokset 29.12.2026
+- `Efektiketju.h` ja `ui/EfektiPaneeli.h`: efektimoduuli syntikoihin. `Rakeet.h`: Raepilvi, Raerytmi ja Sointukielet.
 - `Kaistat.h`: morfaus kahden kuvion välillä (`toinen`, `morfaus`): iskut vaihtuvat yksi kerrallaan, ykkönen viimeisenä.
 - `Kohtaaminen.h`: taittuu ei enää puuroudu kohinaksi soinnuissa (maltillisempi taitto, laskostumisen vaimennus ADAA:lla).
 - `Kaistat.h`: muoto-rivi, `sidottu` (nuotti kestää seuraavaan iskuun, ristihäivytettäviin sekvensseihin) ja `seuraavaan()`.
