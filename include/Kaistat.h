@@ -40,6 +40,7 @@ struct Askel
 {
     int aste = 0, aani = -1, savy = 0, voima = 2, pituus = 6, muoto = 0;   // pituus tikkeinä
     bool haamu = false;       // tiheysmakron lisäämä
+    double vahvuus = 1;       // morfauksessa juuri saapuva tai lähtevä isku on hiljaisempi (0,45 .. 1)
     double arpa = 0, arpa2 = 0;   // 0..1, aina samat samassa kohdassa (villiys käyttää)
     long k = 0;               // askeleen järjestysnumero jaksossa
 };
@@ -47,6 +48,10 @@ struct Askel
 struct Kaistat
 {
     std::array<Soittaja, kSoittajat> soittaja;
+    // Morfaus toiseen kuvioon. Iskut vaihtavat puolta yksi kerrallaan: heikot tahdinosat ensin, ykkönen viimeisenä.
+    // Vaihtojärjestys on joka tahdissa sama, joten välitilatkin ovat toistuvia rytmejä. Kaistojen pituudet saavat erota.
+    std::array<Soittaja, kSoittajat> toinen;
+    double morfaus = 0;          // 0 = soittaja, 1 = toinen
     double tiheys = 0.5;         // 0 = vain tärkeimmät iskut, 0,5 = kirjoitettu kuvio, 1 = tauotkin täyttyvät hiljaisilla
     double vaihe = 0.7;          // ks. palautus()
     double pituusKerroin = 1.0;
@@ -66,15 +71,31 @@ struct Kaistat
     long paikka (long t) const { const long j = std::max (kTahti, jakso); return ((t % j) + j) % j; }
 
     // monesko askel soittajalla on menossa (kaistan r kohta on kohta (p, t) % r.n), esimerkiksi näyttöä varten
-    long kohta (int p, long t) const
+    long kohta (int p, long t) const { return kohta (soittaja[(size_t) p], p, t); }
+    long kohta (const Soittaja& s, int p, long t) const
     {
         const long c = paikka (t); const int reset = palautus (vaihe) * kTahti;
-        return (reset > 0 ? c % reset : c) / soittaja[(size_t) p].jako + (p == 0 ? 0 : (p == 1 ? 1 : -1) * kierto (vaihe) * (c / kTahti));
+        return (reset > 0 ? c % reset : c) / s.jako + (p == 0 ? 0 : (p == 1 ? 1 : -1) * kierto (vaihe) * (c / kTahti));
     }
     // alkaako soittajan p nuotti tikillä t
     bool askel (int p, long t, Askel& a) const
     {
-        const auto& s = soittaja[(size_t) p];
+        const auto &x = soittaja[(size_t) p], &y = toinen[(size_t) p];
+        if (morfaus <= 0.001) return askel (x, p, t, a);
+        if (morfaus >= 0.999) return askel (y, p, t, a);
+        const double d = morfaus - kynnys (p, paikka (t));
+        if (! askel (d < 0 ? x : y, p, t, a)) return false;
+        Askel b; if (std::abs (d) < 0.12 && ! askel (d < 0 ? y : x, p, t, b)) a.vahvuus = 0.45 + 0.55 * std::abs (d) / 0.12;
+        return true;
+    }
+    // kohta 0..1, jossa tikin c isku vaihtuu kuviosta toiseen
+    double kynnys (int p, long c) const
+    {
+        const int m = (int) (c % kTahti); const double w = m == 0 ? 1.0 : m % 48 == 0 ? 0.8 : m % 24 == 0 ? 0.62 : m % 12 == 0 ? 0.36 : 0.12;
+        return m == 0 ? 0.93 : 0.04 + 0.86 * (0.55 * w + 0.45 * arpa (siemen, (uint32_t) p, (uint32_t) m, 21));
+    }
+    bool askel (const Soittaja& s, int p, long t, Askel& a) const
+    {
         const long c = paikka (t);
         const int reset = palautus (vaihe) * kTahti;
         const long r = reset > 0 ? c % reset : c;
@@ -83,7 +104,7 @@ struct Kaistat
         const long rot = k + (p == 0 ? 0 : (p == 1 ? 1 : -1) * kierto (vaihe) * bar);
         const uint32_t q = (uint32_t) (c / s.jako);
         int v = s.isku.at (rot);
-        a.haamu = false;
+        a.haamu = false; a.vahvuus = 1;
         if (v > 0 && tiheys < 0.499)
         {
             const int m = (int) (c % kTahti);
