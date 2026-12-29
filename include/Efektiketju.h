@@ -47,6 +47,7 @@ class Efekti
 {
 public:
     virtual ~Efekti() = default;
+    virtual void reset() {}
     virtual void prepare (double fs) = 0;
     virtual void aseta (double maara, const double* p, bool jaada, const EfektiKello& k) = 0;
     virtual void aja (double& l, double& r, const EfektiKello& k) = 0;
@@ -78,10 +79,15 @@ class Sovitin : public Efekti
 {
 public:
     Sovitin (P p_, S s_, A a_) : p (p_), s (s_), a (a_) {}
-    void prepare (double fs) override { p (e, fs); }
+    void prepare (double fs) override { rate=fs; p (e, fs); }
+    void reset() override { clearState(e,0); }
     void aseta (double m, const double* n, bool j, const EfektiKello& k) override { s (e, m, n, j, k); }
     void aja (double& l, double& r, const EfektiKello& k) override { a (e, l, r, k); }
 private:
+    // Prefer a dedicated reset. Stateless wrappers and fixed-size filters use prepare at the same rate.
+    template<class U> auto clearState(U& value,int) -> decltype(value.reset(),void()) { value.reset(); }
+    template<class U> void clearState(U& value,long) { p(value,rate); }
+    double rate=48000;
     T e; P p; S s; A a;
 };
 template <class T, class P, class S, class A> std::unique_ptr<Efekti> sov (P p, S s, A a) { return std::make_unique<Sovitin<T, P, S, A>> (p, s, a); }

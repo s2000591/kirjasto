@@ -52,6 +52,7 @@ public:
         wear = std::clamp (wear01, 0.0, 1.0); treb = std::clamp (treble01, 0.0, 1.0);
         flake = std::clamp (flakes01, 0.0, 1.0); hiss = std::clamp (noise01, 0.0, 1.0); thru = std::clamp (through01, 0.0, 1.0);
     }
+    void reset() { state = Tyhja; pos = passes = 0; lpL = lpR = wowPh = 0; }
     void capture() { state = Nauhoittaa; pos = 0; passes = 0; std::fill (damage.begin(), damage.end(), 0.0f); }
     void restore() // palauttaa alkuperäisen nauhoituksen
     {

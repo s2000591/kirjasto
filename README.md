@@ -1339,3 +1339,7 @@ g++ -std=c++17 -O2 -Iinclude demos/render_909.cpp -o render_909 && ./render_909 
 ## Ideoita myöhemmäksi
 
 Kaikki ideat (kirjaston palikat ja uudet syntikat) ovat tiedostossa [IDEAT.md](IDEAT.md).
+
+## Takaisku
+
+[Viisi stereoresonaattoria ja siirrettävä muunnosaste](docs/takaisku.md) tiedostossa `include/Takaisku.h`. Efektiketjun sovittimilla on myös reset() algoritminvaihtoa varten.
