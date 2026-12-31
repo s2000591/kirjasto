@@ -127,6 +127,21 @@ public:
         }
     }
 
+    // Vasen ja oikea samalla kertaa. Tulos on sama kuin kahdella process-kutsulla, mutta VCS3 on noin puolet kevyempi.
+    static void processPair (Suodin& l, Suodin& r, float xl, float xr, double& yl, double& yr)
+    {
+        if (l.type == tVcs3 && r.type == tVcs3)
+        {
+            float a, b;
+            ClassicFilter::processPair (l.cls, r.cls, xl, xr, a, b);
+            yl = gain (tVcs3) * a;
+            yr = gain (tVcs3) * b;
+            return;
+        }
+        yl = l.process (xl);
+        yr = r.process (xr);
+    }
+
 private:
     static int classicOf (int t)
     {

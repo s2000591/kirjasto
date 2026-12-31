@@ -41,11 +41,63 @@
 #include <cmath>
 #include <cstdint>
 #include "KhFilters.h"
+#if defined (__SSE2__) || defined (_M_X64) || defined (_M_AMD64)
+ #include <emmintrin.h>
+ #define KH_PAIR_SSE2 1
+#endif
 
 namespace kh
 {
 namespace an
 {
+// Kaksi lukua rinnakkain (vasen, oikea). x64: SSE2, joka on aina käytössä. Muualla kaksi tavallista laskua.
+// Laskut pyöristyvät kuten double, joten pari antaa saman tuloksen kuin kaksi erillistä laskua.
+struct Pair
+{
+#if KH_PAIR_SSE2
+    __m128d v;
+    Pair() : v (_mm_setzero_pd()) {}
+    Pair (double x) : v (_mm_set1_pd (x)) {}
+    Pair (double a, double b) : v (_mm_set_pd (b, a)) {}
+    Pair (__m128d x) : v (x) {}
+    void store (double& a, double& b) const { _mm_storel_pd (&a, v); _mm_storeh_pd (&b, v); }
+    friend Pair operator+ (Pair a, Pair b) { return _mm_add_pd (a.v, b.v); }
+    friend Pair operator- (Pair a, Pair b) { return _mm_sub_pd (a.v, b.v); }
+    friend Pair operator* (Pair a, Pair b) { return _mm_mul_pd (a.v, b.v); }
+    friend Pair operator/ (Pair a, Pair b) { return _mm_div_pd (a.v, b.v); }
+#else
+    double l = 0, h = 0;
+    Pair() = default;
+    Pair (double x) : l (x), h (x) {}
+    Pair (double a, double b) : l (a), h (b) {}
+    void store (double& a, double& b) const { a = l; b = h; }
+    friend Pair operator+ (Pair a, Pair b) { return { a.l + b.l, a.h + b.h }; }
+    friend Pair operator- (Pair a, Pair b) { return { a.l - b.l, a.h - b.h }; }
+    friend Pair operator* (Pair a, Pair b) { return { a.l * b.l, a.h * b.h }; }
+    friend Pair operator/ (Pair a, Pair b) { return { a.l / b.l, a.h / b.h }; }
+#endif
+};
+inline double sqrtOf (double x) { return std::sqrt (x); }
+// tanhF (w) / w
+inline double tanhOver (double w)
+{
+    const double w2 = w * w;
+    return w2 < 9.0 ? (27.0 + w2) / (27.0 + 9.0 * w2) : 1.0 / std::abs (w);
+}
+#if KH_PAIR_SSE2
+inline Pair sqrtOf (Pair x) { return _mm_sqrt_pd (x.v); }
+inline Pair tanhOver (Pair w)
+{
+    const Pair w2 = w * w;
+    const __m128d in = _mm_cmplt_pd (w2.v, _mm_set1_pd (9.0));
+    const auto pick = [in] (Pair a, Pair b) { return Pair (_mm_or_pd (_mm_and_pd (in, a.v), _mm_andnot_pd (in, b.v))); };
+    const Pair mag = _mm_andnot_pd (_mm_set1_pd (-0.0), w.v);
+    return pick (27.0 + w2, 1.0) / pick (27.0 + 9.0 * w2, mag);
+}
+#else
+inline Pair sqrtOf (Pair x) { return { std::sqrt (x.l), std::sqrt (x.h) }; }
+inline Pair tanhOver (Pair w) { return { tanhOver (w.l), tanhOver (w.h) }; }
+#endif
 // nopea tanh (Padé), rajattu ±1:een
 inline double tanhF (double x)
 {
@@ -57,11 +109,14 @@ inline double tanhF (double x)
 // diodipari: pehmeä polvi kynnyksen kohdalla
 inline double diode (double x, double th = 0.6) { return th * tanhF (x / th); }
 // käyttöjännitekisko: lähes lineaarinen ja jyrkkä polvi
-inline double rail (double x, double r = 1.3)
+// (neljäs juuri kahtena neliöjuurena: sama tulos kuin pow (x, 0.25), mutta paljon halvempi)
+template <class T>
+inline T railT (T x, double r)
 {
-    const double u = x / r;
-    return r * u / std::pow (1.0 + u * u * u * u, 0.25);
+    const T u = x / r;
+    return r * u / sqrtOf (sqrtOf (1.0 + u * u * u * u));
 }
+inline double rail (double x, double r = 1.3) { return railT (x, r); }
 
 // Komponenttihajonta ja lämpöajelehtiminen
 struct Analog
@@ -600,55 +655,120 @@ public:
     static constexpr double kRing = 0.72648;   // resonanssin kulmataajuus / asteen kulmataajuus (vaihe -180 astetta)
     static constexpr double kCrit = 22.105;    // itseoskilloinnin raja
     static constexpr int kPasses = 2;           // kaksi kierrosta riittää (kolmas ei muuta tulosta mitattavasti)
-    void coreReset() { z.fill (0); a.fill (1.0); acZ = 0; }
+    void coreReset() { z.fill (0); a.fill (1.0); acZ = 0; gLeft = 0; }
     double tick (double x, double fmOct)
     {
-        const double kfb = kCrit * 1.095 * res;              // yli kCritin: itseoskillointi (VCS3 tekee sen)
-        // itseoskilloidessa diodit kyllästyvät ja porras hidastuu (mitattu: -6 % täydellä resonanssilla, sama kaikilla
-        // cutoffeilla): korjataan, jotta itseoskillointi soi cutoffin kohdalla
-        const double tune = 1.0 + 0.7 * std::max (0.0, kfb / kCrit - 1.0);
-        const double g = an::gOf (fcNow (fmOct, 4.0) * tune, fs2) / kRing;
-        const double vt = 1.2 + 2.0 * drive;
-        const double in = x * (1.0 + 1.5 * drive) * (1.0 + 0.15 * kfb);   // osittainen bassokompensaatio
-        // asteet kuormittavat toisiaan (kuten 303:ssa): y0' = g (c0 - c1), y1' = g/2 (c1 - c2), y2' = g/2 (c2 - c3), y3' = g/2 c3,
-        // c_i = T(haaran jännite) ~ a_i * jännite
-        const double h0 = g * an.mis[0], h1 = 0.5 * g * an.mis[1], h2 = 0.5 * g * an.mis[2], h3 = 0.5 * g * an.mis[3];
-        double y[4] {};
-        for (int pass = 0; pass < kPasses; ++pass)
+        double y;
+        solve (x, stepG (fmOct), std::array<double, 4> (an.mis), z, a, acZ, y);
+        return y;
+    }
+
+    // Stereopari samalla kertaa. Tulos on sama kuin kahdella process-kutsulla, kun reso, drive, kello ja ylinäytteistys
+    // ovat kanavilla samat (cutoff, toleranssit ja ryömintä saavat olla eri). Muuten kanavat ajetaan erikseen.
+    static void processPair (Vcs3& l, Vcs3& r, float xl, float xr, float& yl, float& yr, double fmOct = 0.0)
+    {
+        if (l.osf != 4 || r.osf != 4 || l.res != r.res || l.drive != r.drive || l.fs != r.fs)
         {
-            // (I - A) y = z + q u, q = (h0 a0, 0, 0, 0): eliminointi alhaalta ylös, jolloin y0 ratkeaa ensin
-            const double d3 = 1.0 + h3 * a[3];
-            const double m2 = h2 * a[3] / d3;                // rivi 2 += m2 * rivi 3
-            const double d2 = 1.0 + h2 * (a[2] + a[3]) - m2 * h3 * a[3], r2 = z[2] + m2 * z[3];
-            const double m1 = h1 * a[2] / d2;
-            const double d1 = 1.0 + h1 * (a[1] + a[2]) - m1 * h2 * a[2], r1 = z[1] + m1 * r2;
-            const double m0 = h0 * a[1] / d1;
-            const double d0 = 1.0 + h0 * (a[0] + a[1]) - m0 * h1 * a[1], r0 = z[0] + m0 * r1;
-            // y0 = (r0 + h0 a0 u) / d0, ja siitä alaspäin y_i = (r_i + ala_i * y_(i-1)) / d_i: y3 = P + Q u
-            const double e1 = h1 * a[1] / d1, e2 = h2 * a[2] / d2, e3 = h3 * a[3] / d3;
-            const double P = z[3] / d3 + e3 * (r2 / d2 + e2 * (r1 / d1 + e1 * r0 / d0));
-            const double Q = e3 * e2 * e1 * h0 * a[0] / d0;
-            const double u = in - kfb * (P + Q * in) / (1.0 + Q * kfb);   // viiveetön takaisinkytkentä
-            y[0] = (r0 + h0 * a[0] * u) / d0;
-            y[1] = (r1 + h1 * a[1] * y[0]) / d1;
-            y[2] = (r2 + h2 * a[2] * y[1]) / d2;
-            y[3] = (z[3] + h3 * a[3] * y[2]) / d3;
-            // haarojen johtavuudet: tanhF(w) / w
-            const double v[4] = { u - y[0], y[0] - y[1], y[1] - y[2], y[2] - y[3] };
-            for (int i = 0; i < 4; ++i)
-            {
-                const double w = v[i] * vt, w2 = w * w;
-                a[(size_t) i] = w2 < 9.0 ? (27.0 + w2) / (27.0 + 9.0 * w2) : 1.0 / std::abs (w);
-            }
+            yl = l.process (xl, fmOct);
+            yr = r.process (xr, fmOct);
+            return;
         }
-        for (int i = 0; i < 4; ++i) { y[i] = an::rail (y[i], 2.5); z[(size_t) i] = 2.0 * y[i] - z[(size_t) i]; }
-        // AC-kytketty lähtö (~90 Hz): VCS3:n ohut alapää
-        acZ += (2.0 * kPi * 90.0 / fs2) * (y[3] - acZ);
-        return (y[3] - 0.8 * acZ) / (1.0 + 0.5 * drive);
+        double la, lb, ra, rb, lp[4], rp[4];
+        l.up.upsample (xl, la, lb);
+        r.up.upsample (xr, ra, rb);
+        l.up4.upsample (la, lp[0], lp[1]); l.up4.upsample (lb, lp[2], lp[3]);
+        r.up4.upsample (ra, rp[0], rp[1]); r.up4.upsample (rb, rp[2], rp[3]);
+
+        std::array<an::Pair, 4> z2, a2, mis2;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            z2[i] = { l.z[i], r.z[i] };
+            a2[i] = { l.a[i], r.a[i] };
+            mis2[i] = { l.an.mis[i], r.an.mis[i] };
+        }
+        an::Pair ac2 (l.acZ, r.acZ);
+        for (int i = 0; i < 4; ++i)
+        {
+            // kohina ennen ryömintää, kuten process():ssa (sama satunnaislukujen järjestys)
+            const double xL = lp[i] + l.an.noise(), gL = l.stepG (fmOct);
+            const double xR = rp[i] + r.an.noise(), gR = r.stepG (fmOct);
+            an::Pair y;
+            l.solve (an::Pair (xL, xR), an::Pair (gL, gR), mis2, z2, a2, ac2, y);
+            y.store (lp[i], rp[i]);
+        }
+        for (size_t i = 0; i < 4; ++i) { z2[i].store (l.z[i], r.z[i]); a2[i].store (l.a[i], r.a[i]); }
+        ac2.store (l.acZ, r.acZ);
+        yl = l.finish (lp);
+        yr = r.finish (rp);
     }
 private:
+    // Cutoffin kerroin lasketaan kerran peruskellon näytettä kohti: cutoff ja FM ovat sen ajan vakioita, ja ryömintä
+    // liikkuu niin hitaasti, ettei ero kuulu. Ryömintä etenee silti joka kerralla.
+    double stepG (double fmOct)
+    {
+        const double f = fcNow (fmOct, 4.0);
+        if (--gLeft <= 0)
+        {
+            gLeft = osf;
+            // itseoskilloidessa diodit kyllästyvät ja porras hidastuu (mitattu: -6 % täydellä resonanssilla, sama kaikilla
+            // cutoffeilla): korjataan, jotta itseoskillointi soi cutoffin kohdalla
+            const double tune = 1.0 + 0.7 * std::max (0.0, 1.095 * res - 1.0);
+            gHeld = an::gOf (f * tune, fs2) / kRing;
+        }
+        return gHeld;
+    }
+    float finish (const double* t)
+    {
+        const double ra = dn4.downsample (t[0], t[1]);
+        const double rb = dn4.downsample (t[2], t[3]);
+        const double ya = hold4; hold4 = rb;
+        return (float) dc.process (dn.downsample (ya, ra));
+    }
+    // T = double (yksi kanava) tai an::Pair (vasen ja oikea)
+    template <class T>
+    void solve (T x, T g, const std::array<T, 4>& mis, std::array<T, 4>& zs, std::array<T, 4>& as, T& ac, T& out) const
+    {
+        const double kfb = kCrit * 1.095 * res;              // yli kCritin: itseoskillointi (VCS3 tekee sen)
+        const double vt = 1.2 + 2.0 * drive;
+        const T in = x * (1.0 + 1.5 * drive) * (1.0 + 0.15 * kfb);   // osittainen bassokompensaatio
+        // asteet kuormittavat toisiaan (kuten 303:ssa): y0' = g (c0 - c1), y1' = g/2 (c1 - c2), y2' = g/2 (c2 - c3), y3' = g/2 c3,
+        // c_i = T(haaran jännite) ~ a_i * jännite
+        const T h0 = g * mis[0], h1 = 0.5 * g * mis[1], h2 = 0.5 * g * mis[2], h3 = 0.5 * g * mis[3];
+        T y[4];
+        for (int pass = 0; pass < kPasses; ++pass)
+        {
+            // (I - A) y = z + q u, q = (h0 a0, 0, 0, 0): eliminointi alhaalta ylös, jolloin y0 ratkeaa ensin.
+            // i0..i3 = lävistäjien käänteisluvut: yksi jakolasku riviä kohti
+            const T i3 = 1.0 / (1.0 + h3 * as[3]);
+            const T m2 = h2 * as[3] * i3;                    // rivi 2 += m2 * rivi 3
+            const T i2 = 1.0 / (1.0 + h2 * (as[2] + as[3]) - m2 * h3 * as[3]), r2 = zs[2] + m2 * zs[3];
+            const T m1 = h1 * as[2] * i2;
+            const T i1 = 1.0 / (1.0 + h1 * (as[1] + as[2]) - m1 * h2 * as[2]), r1 = zs[1] + m1 * r2;
+            const T m0 = h0 * as[1] * i1;
+            const T i0 = 1.0 / (1.0 + h0 * (as[0] + as[1]) - m0 * h1 * as[1]), r0 = zs[0] + m0 * r1;
+            // y0 = (r0 + h0 a0 u) i0, ja siitä alaspäin y_i = (r_i + ala_i * y_(i-1)) i_i: y3 = P + Q u
+            const T e1 = h1 * as[1] * i1, e2 = h2 * as[2] * i2, e3 = h3 * as[3] * i3;
+            const T P = zs[3] * i3 + e3 * (r2 * i2 + e2 * (r1 * i1 + e1 * r0 * i0));
+            const T Q = e3 * e2 * e1 * h0 * as[0] * i0;
+            const T u = in - kfb * (P + Q * in) / (1.0 + Q * kfb);   // viiveetön takaisinkytkentä
+            y[0] = (r0 + h0 * as[0] * u) * i0;
+            y[1] = r1 * i1 + e1 * y[0];
+            y[2] = r2 * i2 + e2 * y[1];
+            y[3] = zs[3] * i3 + e3 * y[2];
+            // haarojen johtavuudet
+            as[0] = an::tanhOver ((u - y[0]) * vt);
+            as[1] = an::tanhOver ((y[0] - y[1]) * vt);
+            as[2] = an::tanhOver ((y[1] - y[2]) * vt);
+            as[3] = an::tanhOver ((y[2] - y[3]) * vt);
+        }
+        for (size_t i = 0; i < 4; ++i) { y[i] = an::railT (y[i], 2.5); zs[i] = 2.0 * y[i] - zs[i]; }
+        // AC-kytketty lähtö (~90 Hz): VCS3:n ohut alapää
+        ac = ac + (2.0 * kPi * 90.0 / fs2) * (y[3] - ac);
+        out = (y[3] - 0.8 * ac) / (1.0 + 0.5 * drive);
+    }
     std::array<double, 4> z {}, a { 1.0, 1.0, 1.0, 1.0 };
-    double acZ = 0;
+    double acZ = 0, gHeld = 0;
+    int gLeft = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -1029,6 +1149,13 @@ public:
             case cMrgLpfA: return mrg.process (x, fmOct);
             default: return serge.process (x, fmOct);
         }
+    }
+    // Stereopari: VCS3 lasketaan molemmille kanaville samalla kertaa, muut kanava kerrallaan
+    static void processPair (ClassicFilter& l, ClassicFilter& r, float xl, float xr, float& yl, float& yr, double fmOct = 0.0)
+    {
+        if (l.type == cVcs3 && r.type == cVcs3) { Vcs3::processPair (l.vcs, r.vcs, xl, xr, yl, yr, fmOct); return; }
+        yl = l.process (xl, fmOct);
+        yr = r.process (xr, fmOct);
     }
     // viive näytteinä: 31, paitsi 4x-ylinäytteistetyillä (VCS3 ja Polivoks oletuksena, kaikki laatutilassa) 37
     int latency() const
