@@ -98,6 +98,16 @@ public:
             default: cls.set (c, type == tSerge ? 0.7 * reso : reso, drive, type == tZPlane ? zModel : 0, luonne, analog); break;
         }
     }
+    // Kuivan rinnakkaissignaalin kohdistus. Vain valitun mallin prosessointiviive.
+    int latency() const
+    {
+        if (classicOf (type) >= 0) return cls.latency();
+        if (type == tKuikka) return kui.latencySamples();
+        if (type == tKumiankka) return kum.latencySamples();
+        if (type == tVillapaita) return vil.latencySamples();
+        if (type >= tKatkarapuLP && type <= tKatkarapuHP) return kat.latencySamples();
+        return 0;
+    }
     double process (float x)
     {
         const double g = gain (type);

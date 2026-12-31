@@ -27,6 +27,7 @@
 #include <vector>
 #include "Delays.h"
 #include "Fx.h"
+#include "Dynamics.h"
 #include "JunoChorus.h"
 #include "Modulators.h"
 #include "Muuntajat.h"
@@ -43,6 +44,7 @@ namespace kfx
 {
 struct EfektiKello { double fs = 48000, ppq = 0, bpm = 120; int nuotti[8] {}; int n = 0; int uusin = 60; int muutos = 0; };
 
+inline constexpr int kEfektiketjuVersio = 2;  // syntikoiden upotettava räkkiversio
 class Efekti
 {
 public:
@@ -116,6 +118,10 @@ inline const std::vector<EfektiKuvaus>& vari()
         { "murska", "Bittimurska", { S0, S1, S2, S3 }, false, 0.71, true, saro<dCrush> },
         { "muotoilija", "Muotoilija", { { "Morfaus", "%", .3 }, { "Ajo", "%", .4 }, { "Epäkesko", "b", .5 }, { "Reuna", "leikkaa|taittaa|kiertää", 0 } }, false, 0.26, false,
           [] { return sov<Muotoilija> (Val(), KFX_ASETA e.set (p[0], 30.0 * p[1], (p[2] - 0.5) * 0.8, lista (p[3], 3), false); }, AjoF()); } },
+        { "komp", "Kompressori", { {"Puristus","%",.55}, {"Nopeus","%",.45}, {"Luonne","%",.35}, {"Tasaus","pois|auto",.8} }, false, 1, true,
+          [] { return sov<Kompressori> (Val(), KFX_ASETA
+              e.setMakeup (p[3] >= .5); e.set (p[0], p[1], p[2], m);
+          }, AjoF()); } },
     };
     return v;
 }
@@ -138,6 +144,16 @@ inline const std::vector<EfektiKuvaus>& liike()
           [] { return sov<Kiertorata> (Val(), KFX_ASETA e.set (1 + lista (p[3], 4), lp (1 - p[0], 0.6, 30), 0.6 + 5 * p[1], 0.45, 20, 1.6 * p[2], 0.6); }, AjoF()); } },
         { "moodit", "Moodiresonaattori", { { "Materiaali", "%", .66 }, { "Soimis", "%", .5 }, { "Kirkkaus", "%", .5 }, { "Seuraa", "ei|nuottia", .9 } }, false, 0.38, false,
           [] { return sov<ModalResonator> (Val(), KFX_ASETA const double f = lista (p[3], 2) ? 440.0 * std::pow (2.0, (k.uusin - 69) / 12.0) : 220.0; e.set (f, 3 * p[0], lp (p[1], 0.1, 8), 0.4, (p[2] - 0.5) * 2, 0, 20, 1.0); }, AjoF()); } },
+        { "pumppu", "Pumppu", { {"Jakso","t",jako(8)}, {"Palautus","%",.65}, {"Muoto","b",.5}, {"Aluke","%",.1} }, false, 1, true,
+          [] { return sov<Pumppu> (Val(), KFX_ASETA
+              e.set (m, .05 + .95*p[1], 2*p[2]-1, isku(p[0]), 20*p[3]);
+          }, [] (auto& e, double& l, double& r, const EfektiKello& k) {
+              float a = (float)l, b = (float)r; e.process(a,b,k.ppq,k.bpm); l=a; r=b;
+          }); } },
+        { "korvat", "Binauraali", { {"Suunta","b",.5}, {"Korkeus","b",.5}, {"Etäisyys","%",.2}, {"Kierto","b",.56} }, false, 1, false,
+          [] { return sov<Binauraali> (Val(), KFX_ASETA
+              e.set (360*p[0]-180, 120*p[1]-60, lp(p[2],.4,6), 2*p[3]-1, 0, .6);
+          }, AjoF()); } },
     };
     return v;
 }
@@ -167,6 +183,13 @@ inline const std::vector<EfektiKuvaus>& outo()
         { "tulivuori", "Tulivuori", { { "Makro", "%", .3 }, { "Ajo", "%", .3 }, { "Leveys", "%", .4 }, { "Tilat", "laava|vokaalit|kellot|sointu|kuilu", .3 } }, false, 1.04, false,
           [] { struct T { Tulivuori t; int b = -1; void prepare (double fs) { t.prepare (fs); t.setGlide (0.05); t.setMix (1); } void process (float& l, float& r) { t.process (l, r); } };
                return sov<T> (Val(), KFX_ASETA const int b = lista (p[3], 5); if (b != e.b) { e.b = b; e.t.loadBank (b); } e.t.setMacro (p[0]); e.t.setDrive (p[1]); e.t.setSpread (p[2]); }, AjoF()); } },
+        { "pakkaus", "Pakkaus", { {"Laatu","%",.55}, {"Siritys","%",.45}, {"Stereoero","%",.4}, {"","",0} }, false, 1, false,
+          [] { return sov<Pakkaus> (Val(), KFX_ASETA e.set (lp(p[0],8,320),p[1],p[2]); }, AjoF()); } },
+        { "kielipari", "Kielipari", { {"Soimis","%",.6}, {"Vaimennus","%",.35}, {"Ero","%",.2}, {"Ruoste","%",.1} }, false, .54, false,
+          [] { return sov<StringResonator> (Val(), KFX_ASETA
+              double hz=440*std::exp2((k.uusin-69)/12.);
+              e.set (std::clamp(hz,25.,4000.),lp(p[0],.1,8),p[1],30*p[2],p[3],1);
+          }, AjoF()); } },
     };
     return v;
 }

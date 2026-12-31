@@ -814,10 +814,30 @@ Yhteinen runko `kfx::Stft2` (stereo, √Hann-ikkunat, 75 % limitys, täydellinen
 Testi `tests/muuntajat_test.cpp`: vokooderi seuraa modulaattorin spektriä ja hiljenee sen mukana, formantti ja
 levitys toimivat; autowah avaa tai sulkee kaikilla malleilla; siirtäjän sivunauhat ja takaisinkytkennän vakaus.
 
-## Efektimoduuli (`Efektiketju.h`, `ui/EfektiPaneeli.h`, 29.12.2026)
+## Syntikoiden efektimoduuli v2
+
+**Valitse rajapinta käyttökohteen mukaan.** Syntikka voi käyttää `Efektiketju.h`-luokkaa ja valmista `ui/EfektiPaneeli.h`-näkymää.
+Erillinen VST3-efekti tehdään [effects-repossa](https://github.com/s2000591/effects) suoraan DSP-luokista.
+Esimerkiksi Tulivuoren VST3 käyttää `Resonators.h`-tiedoston Tulivuorta. Räkin neljä nuppia on vain syntikan pikakäyttöliittymä.
+[Newstuff](https://github.com/s2000591/newstuff) sisältää soittimia.
+
+Paikat ja niiden tekstimuotoiset tunnukset säilyvät. V2 lisää pankkien loppuun seuraavat valinnat.
+
+| Paikka | Uudet tunnukset | Käyttö |
+|---|---|---|
+| Väri (17) | `komp` | Puristus, nopeus, luonne ja automaattinen tasonsovitus. Määrä säätää rinnakkaissekoitusta. |
+| Liike (11) | `pumppu`, `korvat` | Tempoon lukittu pumppaus tai kuulokepanorointi. Kierto pysähtyy keskellä. |
+| Outo (13) | `pakkaus`, `kielipari` | Häviöllisen pakkauksen jäljittely tai kaksi viimeisen MIDI-nuotin mukaan virittyvää kieltä. |
+| Viive (12), Kaiku (15) | Ennallaan | Viiveen paluu syöttää myös kaikua. |
+
+Esimerkkipresetti on `vari=komp:0.6 liike=pumppu:0.8 outo=kielipari:0.2`. Välitä viimeinen sävel kutsulla `nuottiAlkoi` ja isännän sijainti kutsulla `aika`.
+Pakkaus on spektriefekti, jonka märkä haara viivästyy. Tarkista vanhat DAW-automaatiot ennen soitinpäivitystä.
+Tekstimuoto ja indeksit säilyvät, mutta normalisoidun valintaparametrin skaala muuttuu listan kasvaessa.
+Päivitä soittimen alirepoviite harkitusti. Päivitys ei muuta jo asennettuja soittimia.
+
 
 Valmis efektiosasto syntikkaan: viisi paikkaa sarjassa (**Väri → Liike → Outo → Viive → Kaiku**), kustakin yksi efekti
-kerrallaan. Yhteensä 63 efektiä tästä kirjastosta, tasot sovitettu. Jokaisessa paikassa Määrä, neljä nuppia ja
+kerrallaan. Yhteensä 68 valintaa tästä kirjastosta, tasot sovitettu. Jokaisessa paikassa Määrä, neljä nuppia ja
 Jäädytä. Vain valitut efektit ovat muistissa ja kuormittavat. Vaihto on häivytetty. Ensimmäinen käyttäjä: Kohtaus v0.4.0.
 
 JUCE-syntikkaan:

@@ -14,6 +14,23 @@ static Tulos aja (EfektiTila t, int paikka, double sek = 6)
 }
 int main (int argc, char** argv)
 {
+    // 1.x:n jokaisen paikan järjestys ja tekstipresetit säilyvät.
+    const char* old[] = {
+        "nauha putki muuntaja konsoli rat ts808 muff ds1 distplus fuzzface octavia hm2 klon taittaja murska muotoilija",
+        "ensemble juno phaser flanger autowah siirto portti kiertorata moodit",
+        "raepilvi raesirpale raerytmi sointukielet venytys hajoava kuiskaaja varjo elama modeemi tulivuori",
+        "perus kasetti bbd digi rae spektri sointu sumu parvi luotain sade ilmakeha",
+        "sali levy huone jousi mustaaukko kukinta turpoama kuoro katedraali tummatahti spektri meri valo toisaalla luola",
+    };
+    for (int i=0; i<kEfektiPaikat; ++i) {
+        std::istringstream input(old[i]); std::string id; size_t pos=0;
+        while(input >> id) {
+            const auto t=EfektiTila::lue(std::string(efektiPaikanTunnus(i))+"="+id+":0.3");
+            check(++pos == size_t(t.paikka[i].efekti), " vanha indeksi "+id);
+        }
+    }
+    const auto demo=EfektiTila::lue("vari=komp:0.6 liike=pumppu:0.8 outo=kielipari:0.2");
+    check(demo.paikka[0].efekti==17 && demo.paikka[1].efekti==10 && demo.paikka[2].efekti==13,"v2-valinnat");
     const bool mittaa = argc > 1; double kuiva = 0; { Koe k; double e = 0; for (long i = 0; i < 288000; ++i) { const double x = k.tick (i); if (i > 24000) e += x * x; } kuiva = std::sqrt (e / 264000); }
     for (int i = 0; i < kEfektiPaikat; ++i)
     {
