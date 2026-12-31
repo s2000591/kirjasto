@@ -1,7 +1,9 @@
 # Kirjasto
 
+[Pluginien UI-ohje](docs/PluginUI.md) · [Siirtymäsuunnitelma](docs/PluginUI-migraatio.md) · [Galleria](examples/ui/) · [Ohje tekijöille](AGENTS.md)
+
 Yhteiset suotimet, efektit ja rakennuspalikat omiin VST-syntikoihin (Kulmahiomakone, Happo, Rannikko …).
-Header-only C++17 ilman JUCE-riippuvuutta: `include/`. Kirjasto yhdistää aiemman
+DSP on C++17-otsakkeissa ilman JUCE-riippuvuutta. Käyttöliittymä on erikseen hakemistossa `include/ui/`. Kirjasto yhdistää aiemman
 `filtteri`-repon ja Happon efektiketjun.
 
 ## Käyttö plugineissa
@@ -26,7 +28,9 @@ NaN/inf-vahti (rikkinäinen näyte → hiljaisuus ja tilat nollaan) → DC-esto 
 limitteri (katto −1 dBFS, välitön isku, ~80 ms palautuminen, yhteinen vahvistus molemmille
 kanaville) → kova leikkuri ±1.0. Käyttö: `prepare(fs)`, `process(l, r, n)`.
 
-## Käyttöliittymä (`ui/Tooltip.h`, nimiavaruus `kh::ui`, vaatii JUCEn)
+## Käyttöliittymä (`include/ui`, nimiavaruus `kh::ui`, vaatii JUCEn)
+
+Uusiin plugineihin [PluginSurface, standarditeemat ja Original](docs/PluginUI.md). Vanhojen pluginien siirto tehdään yksi kerrallaan.
 
 Isompi tooltip (17 pt, enintään 520 px leveä, vasemmalle tasattu). JUCEa käyttävät vain `ui/`-kansion tiedostot: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::drawTooltip`
 (ohje tiedoston alussa).
