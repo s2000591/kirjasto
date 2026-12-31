@@ -186,4 +186,11 @@ Valitse tämä polku, jos perusruudukko näyttäisi samalla kertaa myös muiden 
 5. Älä rakenna säätimiä uudelleen värin vaihtuessa. Pidä painikkeet, sivu, A/B-tila ja automaatio ennallaan. Irrota oma LookAndFeel ennen sen tuhoamista.
 6. Tarkista [Gallery.cpp](../examples/ui/Gallery.cpp) ja kokeile myös tuotteen omaa editoria. Tässä tilassa parameterCount() palauttaa nollan, koska se laskee vain yleisen ruudukon säätimet. Tarkista oikeiden säätimien määrä ja arvot erikseen.
 
-Isäntäsovelluksen ikkunan koon ja automaation tarkistus kuuluu jokaisen tuotteen omaan käsikokeeseen.
+## Testattu 31.12.2026
+
+- [Windows-galleria](https://github.com/s2000591/kirjasto/actions/runs/53008554528) versiolla 7f18a61: kaikki yllä luetellut kohdat läpi. Sama testi läpäistiin Linuxissa.
+- Ahto, Pannu ja Pöly kääntyvät tällä kehyksellä muuttamatta (Linux, VST3 ja Standalone).
+- Effectsin molemmat kuvakokeet läpäistiin tällä kehyksellä Linuxissa: 187 kuvaa.
+- Vanhasta `Vuohi/PluginUI`-kansiosta luettu teema ja koko säilyivät, ja uusi valinta tallentui uuteen kansioon vanhaa muuttamatta (Linux).
+
+**Kokeilematta:** toiminta DAWissa, ikkunan koko useammalla näytöllä ja vanhan kansion lukeminen oikeassa Windows-asennuksessa. Isäntäsovelluksen ikkunan koon ja automaation tarkistus kuuluu jokaisen tuotteen omaan käsikokeeseen.
