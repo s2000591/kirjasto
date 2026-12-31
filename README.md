@@ -34,6 +34,14 @@ kanaville) → kova leikkuri ±1.0. Käyttö: `prepare(fs)`, `process(l, r, n)`.
 
 Uusiin plugineihin [PluginSurface, standarditeemat ja Original](docs/PluginUI.md). Vanhojen pluginien siirto tehdään yksi kerrallaan.
 
+| Tiedosto | Mitä |
+|---|---|
+| `PluginSurface.h` | Kehys: teema, koko, ohjelmavalikko ja asetukset (`Attic Workshop/PluginUI`) |
+| `ThemeKit.h` | Kuusi standarditeemaa, alueiden sävyt ja kontrastin laskenta |
+| `Teemat.h` | Pumin 17 teemaa Original-näkymien värivaihtoehdoiksi |
+| `Texts.h` | Kehyksen tekstit suomeksi ja englanniksi |
+| `EffectView.h`, `EfektiPaneeli.h` | Efektien näytöt ja syntikoiden efektimoduulin paneeli |
+
 Isompi tooltip (17 pt, enintään 520 px leveä, vasemmalle tasattu). JUCEa käyttävät vain `ui/`-kansion tiedostot: LookAndFeel kutsuu `kh::ui::tooltipBounds` ja `kh::ui::drawTooltip`
 (ohje tiedoston alussa).
 

@@ -19,8 +19,8 @@ jobs:
           Copy-Item build-ui/UiGallery_artefacts/Release/UiGallery.exe gallery/
           Set-Location gallery
           $result = Start-Process ./UiGallery.exe -ArgumentList '--test' -Wait -PassThru
-          if ($result.ExitCode -ne 0 -or (Get-ChildItem *.png).Count -ne 6) { throw 'UI test failed' }
+          if ($result.ExitCode -ne 0 -or (Get-ChildItem *.png).Count -ne 6) { if (Test-Path virhe.txt) { Get-Content virhe.txt }; throw 'UI test failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Vuohi-UI-Gallery
+          name: Attic-Workshop-UI-Gallery
           path: gallery/

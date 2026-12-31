@@ -2,6 +2,8 @@
 
 Tässä on työjärjestys, ei luettelo valmiiksi siirretyistä plugineista. Lue ensin [tekijän käsikirja](PluginUI.md). Kokeile seuraavaa perhettä vasta, kun pilottien käyttöliittymät on kokeiltu DAWissa. Loimi on erillinen sovellus.
 
+**Nimi vaihtui 31.12.2026.** Asetuskansio on nyt `Attic Workshop/PluginUI` ja vanha `Vuohi/PluginUI` luetaan varalla ([käsikirja, kohta 1](PluginUI.md#1-kokeile-ennen-muuttamista)). Kun päivität pluginin kirjastolukitusta tämän yli, kokeile, että aiemmin valittu teema säilyy. Pilottien asetustunnukset (`vuohi.…`) ja valmistajakoodi `Vuoh` jätetään ennalleen.
+
 ## Ensimmäinen kierros
 
 | Repo | Polku | Säilytettävä ominaisuus | Käsikoe |
@@ -16,7 +18,7 @@ Gallerian [Windows-ajo](https://github.com/s2000591/kirjasto/actions/runs/529935
 
 1. **Effects.** [Kehityshaaran ohje](https://github.com/s2000591/effects/blob/kehitys/effects-ui-0100/docs/Editorit.md). Common ja Fx käyttävät samaa teemoitettavaa paneelia 16 tuotteessa. Tarkista molemmat perheet DAWissa. Hiukkanen, Punnus, Puristin, Spektriprassi, Vaakataso ja Katto arvioidaan erikseen. Säilytä kompressoreissa vaimennusmittarit, siirtokäyrät ja vertailutilat.
 2. **Newstuff ja pienet syntikat.** Tarkista, mitä SynthEditor jo hoitaa koko perheelle. Muuta yhteistä tehdasta ensin yhden tuotteen koontivalinnalla. Tarkista pisimmät parametrinimet ja eniten säätimiä sisältävä instrumentti.
-3. **Yksilölliset syntikat.** Juniperin paneelit ja esiasetusten selaus, SID:n nykyinen teemajärjestelmä ja taulukot, Avaruusradion viritysnäkymä ja opas sekä Miaun omat säätimet käsitellään yksi kerrallaan. Tallenna lähtökuvat ja kysy suunnittelupäätös, jos toiminto pitäisi poistaa. Original säilyy ensisijaisena ilman käyttäjän muuta valintaa.
+3. **Yksilölliset syntikat.** Kulmahiomakone (oma Original 0.12.0:sta alkaen, ei vielä kehyksessä), Juniperin paneelit ja esiasetusten selaus, SID:n nykyinen teemajärjestelmä ja taulukot, Avaruusradion viritysnäkymä ja opas sekä Miaun omat säätimet käsitellään yksi kerrallaan. Tallenna lähtökuvat ja kysy suunnittelupäätös, jos toiminto pitäisi poistaa. Original säilyy ensisijaisena ilman käyttäjän muuta valintaa.
 4. **Muut repot.** Tee inventaario aina aktiivisesta kehityshaarasta. Etsi createEditor, GenericAudioProcessorEditor, LookAndFeel, APVTS, piirtoajastimet, ohjelmat, tiedostopudotus, skaalaus ja editorikohtaiset asetukset. Pelkkä DSP-moottori ei tarvitse JUCE-riippuvuutta.
 
 ## Siirtokortti seuraavalle tekijälle
@@ -31,6 +33,10 @@ Kopioi tämä osio seuraavan pluginin omaan kehitysdokumenttiin. Täytä puuttuv
 - Galleria, käännökset, käsikokeet, vertailukuvat ja jäljellä olevat riskit
 - Päivitetyt README, AGENTS.md ja CLAUDE.md sekä testitulosten linkit
 
-Ohjeen lyhyt aloitus uuden pluginin AGENTS.md- ja CLAUDE.md-tiedostoihin:
+## Ohje jokaiseen repoon
 
-> Lue [yhteinen UI-sopimus](https://github.com/s2000591/kirjasto/blob/main/docs/PluginUI.md) sekä tämän projektin käyttämän kirjasto-commitin ohje. Tarkista nykyinen käyttöliittymä ja ohjelmat. Säilytä Original ja käytä yhteisiä osia. Älä muuta ääntä, parametritunnisteita, järjestystä tai tallennusmuotoa ulkoasun takia. Kirjaa testit ja avoimet kohdat. Pidä molemmat ohjetiedostot samoina.
+Tekijä löytää tämän sopimuksen vain, jos pluginin oma repo viittaa siihen. Alirepo ei riitä: se voi olla lukittu versioon, jossa ohjetta ei vielä ollut. Lisää viittaus aina, vaikka UI:ta ei muutettaisi. Jos repossa on jo ohjetiedosto, lisää teksti sen alkuun ja säilytä muu.
+
+Sama teksti sekä AGENTS.md- että CLAUDE.md-tiedostoon:
+
+> Ennen käyttöliittymän muuttamista lue [yhteinen UI-sopimus](https://github.com/s2000591/kirjasto/blob/main/docs/PluginUI.md) kirjaston päähaarasta, ei alireposta, joka voi olla vanhempi. Tarkista nykyinen käyttöliittymä ja ohjelmat. Säilytä toimiva Original, ellei käyttäjä ole pyytänyt uutta, ja käytä yhteisiä osia. Älä muuta ääntä, parametritunnisteita, järjestystä tai tallennusmuotoa ulkoasun takia. Kirjaa testit ja avoimet kohdat. Pidä AGENTS.md ja CLAUDE.md samoina.

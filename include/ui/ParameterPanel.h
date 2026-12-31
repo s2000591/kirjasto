@@ -1,5 +1,6 @@
 #pragma once
 #include "ThemeKit.h"
+#include "Texts.h"
 namespace kh::ui {
 class ParameterTile final:public juce::Component {
     juce::Label caption;
@@ -28,7 +29,7 @@ public:
             knob.setTextBoxStyle(juce::Slider::TextBoxBelow,false,112,23);
             sliderLink=std::make_unique<juce::SliderParameterAttachment>(p,knob);
             knob.setDoubleClickReturnValue(true,p.convertFrom0to1(p.getDefaultValue()));
-            knob.setTooltip(name+"   /   double click: reset");
+            knob.setTooltip(name+"   /   "+texts().reset);
         }
     }
     void resized()override{
