@@ -4,12 +4,16 @@ Tämä ohje koskee JUCE-soittimia ja -efektejä. Käytä sitä, olitpa ihminen, 
 
 **Tavoite** on saada pienelle soittimelle heti käyttökelpoinen editori sekä säilyttää ison instrumentin oma työtapa ja visuaalinen identiteetti. Pluginin koko tai valmistaja ei ratkaise, mikä toimii. Esimerkiksi sekvensserin, XY-pinnan tai monipistekäyrän toimintaa ei voi välittää pelkillä nupeilla.
 
+![Windows-gallerian kuusi standarditeemaa kahdessa sarakkeessa](PluginUI-teemat.png)
+
+Gallerian kuvat vasemmalta oikealle riveittäin. Studio Dark, Studio Light, Vintage, Digital, Laboratorio ja High Contrast. Original on pluginikohtainen.
+
 ## Valitse tehtävä
 
 | Tilanne | Aloita tästä | Valmis kun |
 |---|---|---|
 | Uusi pieni syntikka, pelkät parametrit | Kohta 2, Ahto ja Pannu | Jokainen musiikillinen säädin löytyy ja toimii |
-| Uusi oma paneeli tai vanha tärkeä editori | Kohta 3, Pöly | Alkuperäinen työtapa säilyy, Standard on hyödyllinen vaihtoehto |
+| Uusi oma paneeli tai vanha tärkeä editori | Kohta 3, Pöly | Alkuperäinen työtapa säilyy ja standardinäkymä toimii vaihtoehtona |
 | Uusi yleissäädin | Kohta 4 ja esimerkkigalleria | Säädin toimii eri isännissä ja teemoissa ilman kopioita |
 | Olemassa oleva kokoelma | [Siirtymäsuunnitelma](PluginUI-migraatio.md) | Vanhojen projektien tila, soundi ja käyttöpolut säilyvät |
 
