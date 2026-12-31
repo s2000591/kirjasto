@@ -14,7 +14,7 @@ Gallerian [Windows-ajo](https://github.com/s2000591/kirjasto/actions/runs/529935
 
 ## Seuraavat vaiheet
 
-1. **Effects.** Vertaa Source/Common/FxEditor- ja Source/Fx/FxEditor-toteutusten säätöjä, sidontoja, mittareita ja presettilogiikkaa ennen yhdistämistä. Molemmissa on FxLook, mutta samannimisyys ei takaa yhteistä sopimusta. Aloita yhdestä edustajasta kummastakin ryhmästä. Käsittele miksaustyökalujen omat editorit erikseen. Säilytä kompressoreissa vaimennusmittarit, siirtokäyrät ja mahdolliset vertailutilat.
+1. **Effects.** [Kehityshaaran ohje](https://github.com/s2000591/effects/blob/kehitys/effects-ui-0100/docs/Editorit.md). Common ja Fx käyttävät samaa teemoitettavaa paneelia 16 tuotteessa. Tarkista molemmat perheet DAWissa. Hiukkanen, Punnus, Puristin, Spektriprassi, Vaakataso ja Katto arvioidaan erikseen. Säilytä kompressoreissa vaimennusmittarit, siirtokäyrät ja vertailutilat.
 2. **Newstuff ja pienet syntikat.** Tarkista, mitä SynthEditor jo hoitaa koko perheelle. Muuta yhteistä tehdasta ensin yhden tuotteen koontivalinnalla. Tarkista pisimmät parametrinimet ja eniten säätimiä sisältävä instrumentti.
 3. **Yksilölliset syntikat.** Juniperin paneelit ja esiasetusten selaus, SID:n nykyinen teemajärjestelmä ja taulukot, Avaruusradion viritysnäkymä ja opas sekä Miaun omat säätimet käsitellään yksi kerrallaan. Tallenna lähtökuvat ja kysy suunnittelupäätös, jos toiminto pitäisi poistaa. Original säilyy ensisijaisena ilman käyttäjän muuta valintaa.
 4. **Muut repot.** Tee inventaario aina aktiivisesta kehityshaarasta. Etsi createEditor, GenericAudioProcessorEditor, LookAndFeel, APVTS, piirtoajastimet, ohjelmat, tiedostopudotus, skaalaus ja editorikohtaiset asetukset. Pelkkä DSP-moottori ei tarvitse JUCE-riippuvuutta.

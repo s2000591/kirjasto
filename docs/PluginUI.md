@@ -119,3 +119,15 @@ Galleria tarkistaa näkymien vaihdon, kuvien luonnin, säätimien määrän, ase
 - [ ] Tarkista Originalin tärkeimmät työtavat. Kokeile editorin sulkemista ja avaamista sekä pluginin poistamista toistuvasti.
 - [ ] Kirjaa commitit, testit, käsin tarkistamatta jääneet kohdat ja palautuspolku. Palautuksessa palauta aiempi UI-toteutus sekä sen kirjastolukitus yhdessä. Älä muuta tilaformaattia.
 - [ ] Päivitä pluginin README, yhteinen siirtotaulukko ja molemmat tekijäohjeet. Tee kuvavertailu ennen seuraavaa migraatiota.
+
+## Kun säätimet riippuvat algoritmista
+
+Valitse tämä polku, jos perusruudukko näyttäisi samalla kertaa myös muiden algoritmien tai sivujen parametrit. Tavalliselle pienelle pluginille riittää edelleen perusruudukko. Jos vain Original tarvitsee oman paneelin, käytä yllä kuvattua tehdasta.
+
+1. Peri paneeli luokasta `kh::ui::ThemedPanel`. Aseta koko konstruktorissa ja luo sidonnat vain kerran. Paneeli vastaa myös ohjelmavalinnasta, jos tuotteessa on ohjelmia.
+2. Anna valmiin paneelin omistus kuorelle viidentenä argumenttina. Esimerkiksi `PluginSurface(p, "effects.kaiku", {}, appearanceFolder(), std::make_unique<MacroPanel>(p))` nimiavaruudessa kh::ui. Jätä Original-tehdas tyhjäksi. Kuori ohittaa yleiset ohjelmavalinnat ja parametriruudukon sidonnat.
+3. Toteuta `void applySkin(const kh::ui::Skin* s) override`. Nollaosoitin palauttaa tuotteen oman ilmeen. Muuten käytä paletin taustaa, tekstejä, korostusta ja säätimien värejä. Päivitä myös jo näkyvät otsikot, arvot ja mittarit. Kutsu voi toistua esimerkiksi zoomattaessa.
+4. Älä rakenna säätimiä uudelleen värin vaihtuessa. Pidä painikkeet, sivu, A/B-tila ja automaatio ennallaan. Irrota oma LookAndFeel ennen sen tuhoamista.
+5. Tarkista [Gallery.cpp](../examples/ui/Gallery.cpp) ja kokeile myös tuotteen omaa editoria. Tässä tilassa parameterCount() palauttaa nollan, koska se laskee vain yleisen ruudukon säätimet. Tarkista oikeiden säätimien määrä ja arvot erikseen.
+
+[Windows-gallerian testi](https://github.com/s2000591/kirjasto/actions/runs/52995378069) läpäistiin kirjastoversiolla 1dc0df3. Isäntäsovelluksen ikkunan koon ja automaation tarkistus kuuluu jokaisen tuotteen omaan käsikokeeseen.
