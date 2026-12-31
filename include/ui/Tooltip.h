@@ -1,5 +1,5 @@
 #pragma once
-// Isompi ja luettavampi tooltip kaikkiin syntikoihin (JUCE). Ainoa JUCEa vaativa tiedosto
+// Isompi ja luettavampi tooltip kaikkiin syntikoihin (JUCE). Yksi UI-kirjaston tiedostoista
 // kirjastossa: ota mukaan vasta JUCEn jälkeen ja kutsu LookAndFeelin ylikirjoituksista:
 //
 //   juce::Rectangle<int> getTooltipBounds (const juce::String& t, juce::Point<int> p, juce::Rectangle<int> a) override

@@ -1,0 +1,26 @@
+name: UI Gallery
+on:
+  push:
+    paths: ['include/ui/**', 'examples/ui/**', '.github/workflows/ui-gallery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gallery:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S examples/ui -B build-ui -A x64
+      - run: cmake --build build-ui --config Release --parallel
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory gallery | Out-Null
+          Copy-Item build-ui/UiGallery_artefacts/Release/UiGallery.exe gallery/
+          Set-Location gallery
+          $result = Start-Process ./UiGallery.exe -ArgumentList '--test' -Wait -PassThru
+          if ($result.ExitCode -ne 0 -or (Get-ChildItem *.png).Count -ne 6) { throw 'UI test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vuohi-UI-Gallery
+          path: gallery/
