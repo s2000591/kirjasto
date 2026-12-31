@@ -2,9 +2,9 @@
 #include "Inspection.h"
 
 namespace kfx::inspect {
-// Kaiser-like Blackman windowed sinc, 32 taps per phase. Not a certified meter.
-template<int phases> struct PeakKernel {
-    static constexpr int half=16,N=32;
+// Blackman-windowed sinc, 2 * half taps per phase. Not a certified meter.
+template<int phases,int radius=16> struct PeakKernel {
+    static constexpr int half=radius,N=2*half;
     float coefficients[phases][N]{};
     Stereo buffer[2*N]{};
     int pos=0;
@@ -13,7 +13,7 @@ template<int phases> struct PeakKernel {
         for(int p=0;p<phases;++p){
             double sum=0;
             for(int i=0;i<N;++i){
-                double x=(i-15)-double(p)/phases,w=rv::kPi*x/16.;
+                double x=(i-(half-1))-double(p)/phases,w=rv::kPi*x/half;
                 double sinc=x==0?1:std::sin(rv::kPi*x)/(rv::kPi*x);
                 sum+=coefficients[p][i]=float(sinc*(.42+.5*std::cos(w)+.08*std::cos(2*w)));
             }
@@ -25,7 +25,7 @@ template<int phases> struct PeakKernel {
         buffer[pos]=buffer[pos+N]=v;pos=(pos+1)%N;
         float maximum=0;
         for(int p=0;p<phases;p+=phases/factor){
-            Stereo x=buffer[pos+15];
+            Stereo x=buffer[pos+half-1];
             if(p){
                 x={};
                 for(int i=0;i<N;++i){
@@ -43,9 +43,11 @@ using TruePeak=PeakKernel<8>;
 // Detector runs ahead of the delayed signal. Conservatively hold the lowest
 // required gain for the full lookahead plus both interpolation wings.
 struct Ceiling {
-    TruePeak detector;
+    static constexpr int radius=32;
+    PeakKernel<8,radius> detector;
     Stereo older{},previous{};
     int lastFactor=0;
+    float nyquistWindow[2*radius]{},edge=0,decay=0;
     // Refine a sampled extremum with a parabola through adjacent phases.
     static float apex(float a,float b,float c){
         if(!((b>=a && b>c)||(b<=a && b<c)))return 0;
@@ -59,6 +61,9 @@ struct Ceiling {
     void prepare(double sr){
         delay.assign(std::max(64,int(sr*.003)),{});
         detector.prepare();lastFactor=0;pos=hold=0;gain=goal=env=1;step=0;
+        edge=0;decay=float(std::exp(-1/(sr*.020)));
+        for(int i=0;i<2*radius;i++)
+            nyquistWindow[i]=float((i%2?-1:1)*(1-std::cos(rv::kPi*i/radius))/(2*radius));
     }
     Stereo tick(Stereo v,float limit,float release,int factor){
         int n=(int)delay.size();
@@ -70,10 +75,21 @@ struct Ceiling {
             older=previous;previous=s;
         });
         pk=std::max(pk,refined);
+        // A short sinc loses accuracy close to Nyquist. Estimate energy there
+        // with a Hann-windowed alternating sum and reserve up to 1.94 dB
+        // of extra headroom for abrupt edges and full-band signals.
+        Stereo high{};
+        for(int i=0;i<2*radius;i++){
+            const Stereo sample=detector.buffer[detector.pos+i];
+            high.l+=sample.l*nyquistWindow[i];
+            high.r+=sample.r*nyquistWindow[i];
+        }
+        edge=std::max(edge*decay,peak(high));
+        pk+=std::min(.25f*pk,1.65f*edge);
         float needed=std::min(1.f,.983f*limit/std::max(1e-10f,pk));
         if(needed<1 && needed<=goal){
-            goal=needed;hold=n+16;
-            step=std::max(step,(gain-goal)/(n-32));
+            goal=needed;hold=n+radius;
+            step=std::max(step,(gain-goal)/std::max(1,n-radius-8));
         }
         if(hold>0){
             --hold;gain=std::max(goal,gain-step);

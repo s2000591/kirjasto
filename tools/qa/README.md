@@ -35,5 +35,5 @@ Effects käyttää lisäksi valintaa `--deep`. Se ajaa jokaiselle paketille eril
 
 ### Toistettavat DSP-tarkistukset
 
-- MasteringTest tarkistaa rajan −1 dBFS neljällä näytetaajuudella, kahdella interpolointikertoimella ja 12 lähtövaiheella. Lisätaajuudet ovat fs/3, 0,4 fs ja 0,45 fs. Vakaan sinin amplitudi lasketaan kokonaisista jaksoista RMS-arvon avulla. Testi ei takaa transienttien tai kaikkien mahdollisten signaalien huippuja.
+- MasteringTest tarkistaa rajan −1 dBFS neljällä näytetaajuudella, kahdella interpolointikertoimella ja 12 lähtövaiheella. Lisätaajuudet ovat fs/3, 0,4 fs ja 0,45 fs. Vakaan sinin amplitudi lasketaan kokonaisista jaksoista RMS-arvon avulla. Erillinen koe syöttää katkottua siniääntä ja laajakaistaista kohinaa. Lähdön huiput arvioidaan pidemmällä, 512 kertoimen suotimella vaihetta kohti ja 16× interpoloinnilla. Kokeet eivät takaa rajaa kaikille signaaleille.
 - audioqa_test edellyttää alle −70 dBc:n tasoa 3,3 kHz:n sivuäänelle kaikilla neljällä leikkauskäyrällä. Seuraa myös koko jäännöstä AudioProben drive18_*_residual_dbc-sarakkeista, sillä yksittäinen laskostumistuote voi hävitä muiden jäädessä kuuluviin.
