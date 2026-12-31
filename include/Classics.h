@@ -342,7 +342,8 @@ public:
             return y / (1.0 + 1.5 * drive);
         }
         // --- alipäästö
-        const double k = (ota ? 2.3 : 2.2) * std::pow (res, 0.6);
+        if (res != kRes) { kRes = res; kPow = std::pow (res, 0.6); }
+        const double k = (ota ? 2.3 : 2.2) * kPow;
         const double g1 = g * an.mis[0], g2 = g * an.mis[1];
         const double G1 = g1 / (1.0 + g1), G2 = g2 / (1.0 + g2);
         // y1 = G1 u + (1 - G1) z1;  y2 = G2 y1 + (1 - G2) z2;  b = y1 - y2 = al u + be
@@ -382,7 +383,7 @@ private:
         return th * t;
     }
     an::Tpt1 a1, a2, a3;
-    double z1 = 0, z2 = 0, bPrev = 0;
+    double z1 = 0, z2 = 0, bPrev = 0, kRes = -1, kPow = 0;   // kRes, kPow: resonanssin käyrä lasketaan vain muutoksesta
     bool ota = false;
 };
 
@@ -480,7 +481,8 @@ public:
         const double Gam = G[0] * G[1] * G[2] * G[3];
         const double S = G[3] * (G[2] * (G[1] * (1.0 - G[0]) * z[0] + (1.0 - G[1]) * z[1]) + (1.0 - G[2]) * z[2]) + (1.0 - G[3]) * z[3];
         const double k = kCrit * 1.07 * res;                 // itseoskilloi noin 0,93:sta ylöspäin
-        const double in = x * std::exp2 (3.2 * drive);       // GAIN: jopa +19 dB, kyllästyy nopeasti
+        if (drive != gDrive) { gDrive = drive; gIn = std::exp2 (3.2 * drive); }
+        const double in = x * gIn;                           // GAIN: jopa +19 dB, kyllästyy nopeasti
         double y = yPrev;
         for (int it = 0; it < 2; ++it)
         {
@@ -506,7 +508,7 @@ private:
         return th * t;
     }
     std::array<double, 4> z {};
-    double yPrev = 0;
+    double yPrev = 0, gDrive = -1, gIn = 1;
 };
 
 // ---------------------------------------------------------------------------
@@ -783,11 +785,11 @@ public:
     double tick (double x, double fmOct)
     {
         const double g = an::gOf (fcNow (fmOct), fs2) * an.mis[0];
-        const double q = 0.5 * std::pow (400.0, res);       // Q 0,5 .. 200
-        const double k = 1.0 / q;
+        if (res != kRes) { kRes = res; kNow = 1.0 / (0.5 * std::pow (400.0, res)); }   // Q 0,5 .. 200
+        const double k = kNow;
         lastK = k;
         // ping pehmennettynä (~1 ms), muuten isku napsahtaa laajakaistaisesti
-        const double pa = 1.0 - std::exp (-2.0 * kPi * 700.0 / fs2);
+        if (fs2 != paFs) { paFs = fs2; pa = 1.0 - std::exp (-2.0 * kPi * 700.0 / fs2); }
         const double pOut = pend * pa;
         pend -= pOut;
         const double in = x * (1.0 + 2.0 * drive) + pOut * 6.0;
@@ -803,7 +805,7 @@ public:
         return y / (1.0 + drive);
     }
 private:
-    double s1 = 0, s2 = 0, pend = 0, lastK = 1.0;
+    double s1 = 0, s2 = 0, pend = 0, lastK = 1.0, kRes = -1, kNow = 1, paFs = 0, pa = 0;
 };
 
 // ---------------------------------------------------------------------------

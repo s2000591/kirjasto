@@ -49,6 +49,8 @@ public:
     {
         p = np;
         poly.setMono (p.mono);
+        envAtt = 1.0 - std::exp (-1.0 / (std::max (0.002, p.attack) * fs));
+        envRel = 1.0 - std::exp (-1.0 / (std::max (0.01, p.release) * fs));
         poly.forEach ([this] (Voice& v) { v.update(); });
         for (auto& d : dist) d.set (0.35 + 0.6 * p.gain, 0.2 + 0.6 * p.tone, 1.0, kfx::dHm2, 1000, 0);
         for (auto& e : eq) e.set (p.bass, p.mid, p.treble);
@@ -172,9 +174,7 @@ private:
         void render (float& l, float& r)
         {
             const auto& p = owner->p;
-            const double att = 1.0 - std::exp (-1.0 / (std::max (0.002, p.attack) * fs));
-            const double rel = 1.0 - std::exp (-1.0 / (std::max (0.01, p.release) * fs));
-            ampEnv += (ampTgt > ampEnv ? att : rel) * (ampTgt - ampEnv);
+            ampEnv += (ampTgt > ampEnv ? owner->envAtt : owner->envRel) * (ampTgt - ampEnv);
             if (++gc >= 32) { gc = 0; if (p.glide > 0.0005 && std::abs (f0 - fT) > 0.01) { f0 += (fT - f0) * (1.0 - std::exp (-32.0 / (p.glide * fs))); retune(); } }
             // näppäysajoitus
             bool tick = false;
@@ -229,7 +229,7 @@ private:
     };
     friend struct Voice;
 
-    double fs = 48000, bend = 0, vol = 0.4, curPpq = -1, comp = 1, wowPh = 0;
+    double fs = 48000, bend = 0, vol = 0.4, curPpq = -1, comp = 1, wowPh = 0, envAtt = 0.001, envRel = 0.0001;
     P p;
     Poly<Voice, 8> poly;
     kfx::Dist dist[2];

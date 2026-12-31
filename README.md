@@ -23,6 +23,12 @@ target_include_directories(Plugin PRIVATE lib/kirjasto/include)
 Lisää GitHub Actionsin checkout-vaiheeseen `submodules: true`. Kirjaston päivitys syntikkaan:
 `git submodule update --remote lib/kirjasto`, minkä jälkeen commit.
 
+## Kuorma ja laatutilat
+
+- [Kuorma](docs/Kuorma.md): kaikkien suotimien ja efektien mitattu kuorma, tehdyt optimoinnit ja seuraavat ehdokkaat.
+- [Säästötila soitossa, täysi laatu renderöinnissä](docs/Laatutilat.md): ohje kaikille plugineille, ja milloin huono laatu on osa soundia.
+- `Suodin::processPair` laskee vasemman ja oikean samalla kertaa. Käytä sitä stereossa kahden `process`-kutsun sijaan.
+
 ## Turvaketju (`SafetyChain.h`, nimiavaruus `kh`)
 
 `kh::SafetyChain` ajetaan aina viimeisenä `processBlock`issa, eikä sitä voi ohittaa:

@@ -80,7 +80,12 @@ struct Hp1
 //               kynnyksen yli logaritmisesti, pehmeä ja kompressoiva
 inline double clipGround(double x, double th, double n)
 {
-    const double u = x / th;
+    // Polvet 2, 4, 6 ja 8 juurina: sama tulos kuin pow-kaavalla, mutta selvästi halvempi (särö ajetaan 8x-kellossa)
+    const double u = x / th, u2 = u * u;
+    if (n == 2.0) return th * u / std::sqrt(1.0 + u2);
+    if (n == 4.0) return th * u / std::sqrt(std::sqrt(1.0 + u2 * u2));
+    if (n == 6.0) return th * u / std::cbrt(std::sqrt(1.0 + u2 * u2 * u2));
+    if (n == 8.0) { const double u4 = u2 * u2; return th * u / std::sqrt(std::sqrt(std::sqrt(1.0 + u4 * u4))); }
     return th * u / std::pow(1.0 + std::pow(std::abs(u), n), 1.0 / n);
 }
 inline double clipFeedback(double x, double th) { return th * std::asinh(x / th); }
@@ -163,7 +168,7 @@ private:
     kh::DcBlock dc;
     Svf band, odHp;
     Lp1 fzHp, fzLo, fzHi, toneLp;
-    double crushPh = 0, crushHold = 0;
+    double crushPh = 0, crushHold = 0, crushRate = 24000.0;
 
     // --- pedaalimallien tila
     struct Pedals
@@ -177,6 +182,7 @@ private:
 
     void setPedals()
     {
+        crushRate = 24000.0 * std::pow(1.0 / 16.0, dist);   // 24 kHz .. 1.5 kHz
         const double d2 = dist * dist;
         // TS808: vahvistus 1 + (51k + drive 500k) / 4.7k, takaisinkytkennän 51 pF
         const double rf = 51e3 + 500e3 * d2;
@@ -289,8 +295,7 @@ private:
         double v = x + (gain - 1.0) * (0.35 * hp1 + 0.65 * hp2);
         lpBw += aBw * (v - lpBw);                    // op-ampin kaistanleveys
         // 1N914-pari: kova mutta ei täysin terävä polvi (~0.6 V)
-        const double u = lpBw / 0.6;
-        double c = 0.6 * u / std::pow(1.0 + std::pow(std::abs(u), 4.0), 0.25);
+        const double c = clipGround(lpBw, 0.6, 4.0);
         lpTone += aTone * (c - lpTone);
         return lpTone * makeup * 0.7;
     }
@@ -333,8 +338,7 @@ private:
     // bittimurska: näytetaajuuden ja bittisyvyyden pudotus (aliasointi on tarkoituksellista)
     double crush(double x)
     {
-        const double rate = 24000.0 * std::pow(1.0 / 16.0, dist);   // 24 kHz .. 1.5 kHz
-        crushPh += rate / fs2;
+        crushPh += crushRate / fs2;
         if (crushPh >= 1.0)
         {
             crushPh -= std::floor(crushPh);

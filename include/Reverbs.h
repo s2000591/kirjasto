@@ -85,6 +85,16 @@ struct Delay
         const float c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
         return ((c3 * f + c2) * f + c1) * f + y0;
     }
+    // sama luku valmiiksi jaetulla viiveellä (i = kokonaisosa, f = murto-osa): kiinteille viiveille
+    float geti (int i, float f) const
+    {
+        const float ym = get (i - 1), y0 = get (i), y1 = get (i + 1), y2 = get (i + 2);
+        const float c1 = 0.5f * (y1 - ym);
+        const float c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+        const float c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
+        return ((c3 * f + c2) * f + c1) * f + y0;
+    }
+    void split (double d, int& i, float& f) const { d = std::clamp (d, 2.0, (double) (mask - 4)); i = (int) d; f = (float) (d - i); }
 };
 
 // Schroederin allpass: w = x + g·w[n-D], y = w[n-D] − g·w
@@ -1995,7 +2005,7 @@ public:
         {
             // lähde on mono (kuten yksi kaiutin huoneessa), stereokuva tulee korvista
             erBuf[c].push (0.5f * (in[0] + in[1]) * 0.7f + in[c] * 0.3f);
-            for (int t = 0; t < nTaps; ++t) ordSum[c][taps[c][t].ord] += taps[c][t].g * erBuf[c].getf (taps[c][t].d);
+            for (int t = 0; t < nTaps; ++t) ordSum[c][taps[c][t].ord] += taps[c][t].g * erBuf[c].geti (taps[c][t].i, taps[c][t].f);
         }
         float e[2];
         for (int c = 0; c < 2; ++c)
@@ -2022,7 +2032,7 @@ public:
     }
 
 private:
-    struct Tap { double d = 0, g = 0; int ord = 0; };
+    struct Tap { double d = 0, g = 0; int ord = 0, i = 2; float f = 0; };
     void coeffs()
     {
         dirty = false;
@@ -2053,6 +2063,7 @@ private:
                         t.d = std::clamp ((ri - r0) / c0 * fs, 2.0, (double) erBuf[c].size() - 8.0);
                         t.g = std::pow (refl, ord) * r0 / ri * (c == 1 && (ord & 1) ? -1.0 : 1.0);
                         t.ord = ord - 1;
+                        erBuf[c].split (t.d, t.i, t.f);
                         taps[c][n++] = t;
                     }
             nTaps = n;
