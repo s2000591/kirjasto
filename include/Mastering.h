@@ -3,17 +3,17 @@
 
 namespace kfx::inspect {
 // Kaiser-like Blackman windowed sinc, 32 taps per phase. Not a certified meter.
-struct TruePeak {
+template<int phases> struct PeakKernel {
     static constexpr int half=16,N=32;
-    float coefficients[8][N]{};
+    float coefficients[phases][N]{};
     Stereo buffer[2*N]{};
     int pos=0;
     void prepare(){
         pos=0;std::fill_n(buffer,2*N,Stereo{});
-        for(int p=0;p<8;++p){
+        for(int p=0;p<phases;++p){
             double sum=0;
             for(int i=0;i<N;++i){
-                double x=(i-15)-p/8.,w=rv::kPi*x/16.;
+                double x=(i-15)-double(p)/phases,w=rv::kPi*x/16.;
                 double sinc=x==0?1:std::sin(rv::kPi*x)/(rv::kPi*x);
                 sum+=coefficients[p][i]=float(sinc*(.42+.5*std::cos(w)+.08*std::cos(2*w)));
             }
@@ -21,9 +21,10 @@ struct TruePeak {
         }
     }
     template<class Fn> float scan(Stereo v,int factor,Fn fn){
+        factor=std::clamp(factor,1,phases);
         buffer[pos]=buffer[pos+N]=v;pos=(pos+1)%N;
         float maximum=0;
-        for(int p=0;p<8;p+=8/factor){
+        for(int p=0;p<phases;p+=phases/factor){
             Stereo x=buffer[pos+15];
             if(p){
                 x={};
@@ -38,21 +39,37 @@ struct TruePeak {
     }
     float tick(Stereo v,int factor=4){return scan(v,factor,[](Stereo){});}
 };
+using TruePeak=PeakKernel<8>;
 // Detector runs ahead of the delayed signal. Conservatively hold the lowest
 // required gain for the full lookahead plus both interpolation wings.
 struct Ceiling {
     TruePeak detector;
+    Stereo older{},previous{};
+    int lastFactor=0;
+    // Refine a sampled extremum with a parabola through adjacent phases.
+    static float apex(float a,float b,float c){
+        if(!((b>=a && b>c)||(b<=a && b<c)))return 0;
+        const float curvature=std::abs((b-a)+(b-c));
+        const float delta=a-c;
+        return std::abs(b)+delta*delta/(8*std::max(1.e-20f,curvature));
+    }
     std::vector<Stereo> delay;
     int pos=0,hold=0;
     float gain=1,goal=1,step=0,env=1;
     void prepare(double sr){
         delay.assign(std::max(64,int(sr*.003)),{});
-        detector.prepare();pos=hold=0;gain=goal=env=1;step=0;
+        detector.prepare();lastFactor=0;pos=hold=0;gain=goal=env=1;step=0;
     }
     Stereo tick(Stereo v,float limit,float release,int factor){
         int n=(int)delay.size();
         auto out=delay[pos];delay[pos]=v;pos=(pos+1)%n;
-        float pk=detector.tick(v,factor);
+        if(factor!=lastFactor){older=previous={};lastFactor=factor;}
+        float refined=0;
+        float pk=detector.scan(v,factor,[&](Stereo s){
+            refined=std::max({refined,apex(older.l,previous.l,s.l),apex(older.r,previous.r,s.r)});
+            older=previous;previous=s;
+        });
+        pk=std::max(pk,refined);
         float needed=std::min(1.f,.983f*limit/std::max(1e-10f,pk));
         if(needed<1 && needed<=goal){
             goal=needed;hold=n+16;

@@ -27,6 +27,19 @@ int main(){
             }
             printf("%dx output %.3f dBTP\n",factor,db(mx));
             assert(mx<=limit && db(mx)>-1.4);
+            // Independent amplitude estimate for steady sine waves. Include
+            // phase offsets whose peaks fall halfway between detector points.
+            for(double f:{1./3.,.4,.45})for(int phase=0;phase<12;phase++){
+                limiter.prepare(sr);
+                double sum=0;
+                for(int i=0;i<6000;i++){
+                    float x=float(1.585*std::sin(2*kfx::rv::kPi*(i*f+phase/48.)));
+                    auto y=limiter.tick({0,x},limit,1-std::exp(-1/(sr*.11)),factor);
+                    if(i>=3600)sum+=y.r*y.r;
+                }
+                double amplitude=std::sqrt(sum/1200);
+                assert(amplitude<=limit && amplitude>limit*.95);
+            }
         }
     }
 }

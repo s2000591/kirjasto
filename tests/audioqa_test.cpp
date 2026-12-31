@@ -51,6 +51,7 @@ int main(){
             alias+=y.l*std::sin(t*3300);quadrature+=y.l*std::cos(t*3300);
         }
         check(std::hypot(fund,qf)>5000,"Missing fundamental");
+        check(std::hypot(alias,quadrature)<.00031623*std::hypot(fund,qf),"Clip spur exceeds -70 dBc");
         std::cout<<"Clip "<<mode<<" 3300 Hz spur vs 6300 Hz fundamental "
                  <<20*std::log10(std::max(1.e-12,std::hypot(alias,quadrature)/std::hypot(fund,qf)))<<" dBc\n";
     }

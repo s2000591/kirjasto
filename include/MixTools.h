@@ -21,17 +21,20 @@ inline float overlap(float a,float b){
     return std::clamp((std::min(a,b)+70.f)/55.f,0.f,1.f)
           *std::clamp(1-std::abs(a-b)/24,0.f,1.f);
 }
-// 4x interpolation -> transfer function -> windowed lowpass -> decimation.
+// 16x interpolation -> transfer function -> windowed lowpass -> decimation.
 struct Clip {
-    TruePeak up;
-    std::array<Stereo,128> memory{};
-    std::array<float,128> fir{};
+    // 16 samples of group delay each way, independent of oversampling.
+    static constexpr int factor=16,taps=32*factor;
+    static_assert((taps&(taps-1))==0);
+    PeakKernel<factor> up;
+    std::array<Stereo,taps> memory{};
+    std::array<float,taps> fir{};
     int index=0;
     void prepare(){
         up.prepare();memory={};index=0;
         double sum=0;
-        for(int i=0;i<128;++i){
-            double t=i-64.,w=t*rv::kPi/64,x=t*.23*rv::kPi;
+        for(int i=0;i<taps;++i){
+            double t=i-taps/2.,w=t*rv::kPi/(taps/2),x=t*(.92/factor)*rv::kPi;
             sum+=fir[i]=float((x==0?1:std::sin(x)/x)*(.42+.5*std::cos(w)+.08*std::cos(2*w)));
         }
         for(float& v:fir)v/=float(sum);
@@ -46,13 +49,13 @@ struct Clip {
     }
     Stereo tick(Stereo x,int mode,float drive,float ceiling){
         int start=index;
-        up.scan(x,4,[&](Stereo s){
+        up.scan(x,factor,[&](Stereo s){
             memory[index]={shape(s.l*drive,mode),shape(s.r*drive,mode)};
-            index=(index+1)&127;
+            index=(index+1)&(taps-1);
         });
         Stereo out{};
-        for(int i=0;i<128;++i){
-            auto v=memory[(start-i+128)&127];out.l+=fir[i]*v.l;out.r+=fir[i]*v.r;
+        for(int i=0;i<taps;++i){
+            auto v=memory[(start-i+taps)&(taps-1)];out.l+=fir[i]*v.l;out.r+=fir[i]*v.r;
         }
         return {out.l*ceiling,out.r*ceiling};
     }

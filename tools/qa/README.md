@@ -32,3 +32,8 @@ python "$qa/run.py" --dir dist --pluginval validators/pluginval.exe --probe $pro
 Aja `python tools/qa/test_metrics.py` kirjastorepossa tarkistaaksesi, että vertailu tunnistaa tunnetun vaimennuksen ja rikkinäisen lähtödatan.
 
 Effects käyttää lisäksi valintaa `--deep`. Se ajaa jokaiselle paketille erillisen tason 10 tarkistuksen ja tallentaa sen tuloksen sarakkeeseen level10 sekä lokiin level10.log. Tämä lisäkoe on neuvoa antava. Tason 5 ja varsinaisen mittauksen epäonnistumiset pysäyttävät edelleen julkaisun. Uusinta-ajossa commit on testatun binäärin käännösversio ja qa_commit mittaustyön versio.
+
+### Toistettavat DSP-tarkistukset
+
+- MasteringTest tarkistaa rajan −1 dBFS neljällä näytetaajuudella, kahdella interpolointikertoimella ja 12 lähtövaiheella. Lisätaajuudet ovat fs/3, 0,4 fs ja 0,45 fs. Vakaan sinin amplitudi lasketaan kokonaisista jaksoista RMS-arvon avulla. Testi ei takaa transienttien tai kaikkien mahdollisten signaalien huippuja.
+- audioqa_test edellyttää alle −70 dBc:n tasoa 3,3 kHz:n sivuäänelle kaikilla neljällä leikkauskäyrällä. Seuraa myös koko jäännöstä AudioProben drive18_*_residual_dbc-sarakkeista, sillä yksittäinen laskostumistuote voi hävitä muiden jäädessä kuuluviin.
