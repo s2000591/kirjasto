@@ -84,6 +84,11 @@ def evaluate(folder):
             # RMS to peak is exact for a pure sine. This only tests the steady Fs/4 probe.
             m[f'limit{i}_sine_peak_dbfs']=db(rms(y)*np.sqrt(2))
             m[f'limit{i}_sample_dbfs']=db(abs(y).max())
+            # Exactly 9600 periods, interpolate the stationary stretch separately from the limiter.
+            edge=read('edge'+str(i))[12000:36000,2]
+            spec=np.fft.rfft(edge)
+            spec[-1]*=.5
+            m[f'edge{i}_64x_dbfs']=db(abs(np.fft.irfft(spec,64*len(edge))*64).max())
     if 'drive18_0' in runs:
         for i in range(4):
             y=read('drive18_'+str(i))

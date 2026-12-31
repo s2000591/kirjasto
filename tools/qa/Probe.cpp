@@ -9,7 +9,7 @@ using namespace juce;
 using namespace std;
 namespace {
 constexpr double tau=6.283185307179586;
-enum class Signal { music, pulse, tone, hot, inter, steps, noise, high, quiet };
+enum class Signal { music, pulse, tone, hot, edge, inter, steps, noise, high, quiet };
 struct Probe {
     VST3PluginFormat vst;
     OwnedArray<PluginDescription> types;
@@ -41,7 +41,8 @@ struct Probe {
         }
         if(param.isNotEmpty()){
             bool found=false;
-            for(auto* p:fx->getParameters())if(p->getName(128).equalsIgnoreCase(param)){
+            for(auto* p:fx->getParameters())if(p->getName(128).equalsIgnoreCase(param)
+                    || (name=="Isku" && param=="Auto Gain" && p->getName(128).equalsIgnoreCase("Transientti: Auto Gain"))){
                 p->setValueNotifyingHost(value);
                 selected=p->getText(p->getValue(),64).replaceCharacter(',', '.').toStdString();
                 found=true;break;
@@ -71,6 +72,7 @@ struct Probe {
                     r=float(.14*sin(tau*389*t)-.04*cos(tau*999*t));
                     break;
                 case Signal::pulse: l=i==hz/4?.25f:0.f; break;
+                case Signal::edge: l=r=float(1.585*sin(tau*.4*i)*min({1.,t*20,(1-t)*20}));break;
                 case Signal::hot: l=r=float(1.585*sin(tau*(.25*i+.125))*min({1.,t*20,(1-t)*20}));break;
                 case Signal::tone: l=r=float(.125*sin(tau*1000*t));break;
                 case Signal::inter: l=r=float(.32*(sin(tau*19000*t)+sin(tau*20000*t)));break;
@@ -121,8 +123,10 @@ struct Probe {
         render("hf",S::high);
         render("levels",S::steps);
         render("resonance",S::noise);
-        if(name=="Katto") for(int i=0;i<3;i++)
+        if(name=="Katto") for(int i=0;i<3;i++){
             render("limit"+to_string(i),S::hot,48000,256,false,false,"Mittaus",i*.5f);
+            render("edge"+to_string(i),S::edge,48000,256,false,false,"Mittaus",i*.5f);
+        }
         if(name=="Leikkuri") for(int i=0;i<4;i++)
             render("drive18_"+to_string(i),S::high,48000,256,false,false,"Muoto",float(i)/3.f);
         if(name=="Isku"||name=="Puristin"||name=="Punnus"||name=="Vaakataso"||name=="Spektriprassi")
