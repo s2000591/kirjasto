@@ -23,6 +23,10 @@ target_include_directories(Plugin PRIVATE lib/kirjasto/include)
 Lisää GitHub Actionsin checkout-vaiheeseen `submodules: true`. Kirjaston päivitys syntikkaan:
 `git submodule update --remote lib/kirjasto`, minkä jälkeen commit.
 
+## Tracker ja pianorulla
+
+[Muokkaus, piirto ja sovittaminen eri ohjelmiin](docs/tracker-pianorulla.md) · `include/sequence/` · C++17 ilman JUCE- tai Qt-riippuvuutta. Käytettävissä erikseen ovat trackerin valinta ja ruudukko, pianorullan nuottien muokkaus, yhteinen kumoaminen ja kummankin näkymän piirto.
+
 ## Turvaketju (`SafetyChain.h`, nimiavaruus `kh`)
 
 `kh::SafetyChain` ajetaan aina viimeisenä `processBlock`issa, eikä sitä voi ohittaa:
