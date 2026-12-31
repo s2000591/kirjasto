@@ -325,6 +325,7 @@ private:
 class Binauraali
 {
 public:
+    std::array<float,3> location {}; // azimuth, elevation, metres
     void prepare (double sampleRate, uint32_t seed = 21) { fs = sampleRate; src.prepare (fs); rng.seedWith (seed); rotPh = 0; wx = wy = 0; }
     void reset() { src.reset(); }
     // atsimuutti °, korkeus °, etäisyys m, kierto Hz (− = vastapäivään), vaeltelu 0..1, leveys 0..1 (alkuperäistä stereota mukaan)
@@ -341,7 +342,9 @@ public:
             // vaeltelu: hidas satunnaiskävely (mehiläinen pään ympärillä)
             wx += 0.02 * (rng.bi() - 0.02 * wx); wy += 0.02 * (rng.bi() - 0.02 * wy);
             wx = std::clamp (wx, -1.0, 1.0); wy = std::clamp (wy, -1.0, 1.0);
-            src.setPosition (az0 + 360.0 * rotPh + wander * 120.0 * wx, el0 + wander * 40.0 * wy, d0 * (1.0 + 0.5 * wander * wx * wy));
+            const double az=az0 + 360.0 * rotPh + wander * 120.0 * wx, el=el0 + wander * 40.0 * wy, dist=d0 * (1.0 + 0.5 * wander * wx * wy);
+            location = {float(az),float(el),float(dist)};
+            src.setPosition (az, el, dist);
         }
         const float m = 0.5f * (l + r), sd = 0.5f * (l - r);
         float bl, br;
@@ -362,6 +365,7 @@ private:
 class Kiertorata
 {
 public:
+    std::array<float,12> location {}; // right, forward, up in metres
     static constexpr int kMax = 4;
     void prepare (double sampleRate)
     {
@@ -421,6 +425,7 @@ private:
             const double x = px * std::cos (rotA) - py * std::sin (rotA);
             const double y = px * std::sin (rotA) + py * std::cos (rotA);
             const double z = y * std::sin (incl), yh = y * std::cos (incl);
+            location[3*i]=float(x); location[3*i+1]=float(yh); location[3*i+2]=float(z);
             const double dist = std::sqrt (x * x + yh * yh + z * z) + 0.3;
             const double az = std::atan2 (x, yh) * 180.0 / od::kPi;          // x = oikealle, yh = eteen
             const double el = std::atan2 (z, std::sqrt (x * x + yh * yh)) * 180.0 / od::kPi;

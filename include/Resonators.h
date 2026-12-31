@@ -323,6 +323,7 @@ public:
     void setMix (double m) { mix = std::clamp (m, 0.0, 1.0); }
 
     // nykyinen (liukuva) tila, esim. käyttöliittymän näyttöön
+    double soundingPosition() const { return macroS; }
     Tila current() const { return blend (macroS); }
 
     static const char* bankName (int b)
