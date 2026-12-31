@@ -30,3 +30,5 @@ python "$qa/run.py" --dir dist --pluginval validators/pluginval.exe --probe $pro
 - Rivit, joiden pluginval tai probe on eri kuin 0, pysäyttävät testityön kaikkien ajojen jälkeen. Myös tyhjä lista, puuttuvat mittaukset ja ei-äärelliset lähtönäytteet aiheuttavat virheen. Flags ovat tutkittavia havaintoja. Rajat löytyvät metrics.py:n observations-funktiosta. Älä tee kuultavuuspäätelmiä yksin luvuista. Pitkäaikainen muistivuoto, kaikki presetit, eri DAW:t ja kaikki automaatioyhdistelmät jäävät tämän ajon ulkopuolelle.
 
 Aja `python tools/qa/test_metrics.py` kirjastorepossa tarkistaaksesi, että vertailu tunnistaa tunnetun vaimennuksen ja rikkinäisen lähtödatan.
+
+Effects käyttää lisäksi valintaa `--deep`. Se ajaa jokaiselle paketille erillisen tason 10 tarkistuksen ja tallentaa sen tuloksen sarakkeeseen level10 sekä lokiin level10.log. Tämä lisäkoe on neuvoa antava. Tason 5 ja varsinaisen mittauksen epäonnistumiset pysäyttävät edelleen julkaisun. Uusinta-ajossa commit on testatun binäärin käännösversio ja qa_commit mittaustyön versio.

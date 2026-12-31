@@ -31,6 +31,7 @@ def main():
         parser.add_argument('--'+arg, type=lambda s:Path(s).resolve(), required=True)
     parser.add_argument('--strictness', type=int, default=5, choices=range(1,11))
     parser.add_argument('--expected',type=int)
+    parser.add_argument('--deep',action='store_true',help='Also log level 10 without blocking a release on that extra check')
     args = parser.parse_args()
     files = sorted(args.dir.glob('*.vst3'))
     if not files or args.expected is not None and len(files)!=args.expected:
@@ -45,7 +46,8 @@ def main():
         folder=out/name
         folder.mkdir(exist_ok=True)
         log=folder/'pluginval.log'
-        row=dict(plugin=name, commit=os.getenv('GITHUB_SHA','local'), strictness=args.strictness,
+        row=dict(plugin=name, commit=os.getenv('BINARY_SHA') or os.getenv('GITHUB_SHA','local'),
+                 qa_commit=os.getenv('GITHUB_SHA','local'), level10='-', strictness=args.strictness,
                  seed=421, pluginval='ERROR', probe='ERROR', flags='')
         try:
             binary = bundle if bundle.is_file() else next(p for p in bundle.rglob('*') if p.is_file() and p.suffix in ('.vst3','.so'))
@@ -54,6 +56,12 @@ def main():
                 code=execute([args.pluginval, '--strictness-level',str(args.strictness),
                               '--random-seed','421','--timeout-ms','60000','--validate',bundle],work,log)
                 row['pluginval']=code
+            if args.deep:
+                with tempfile.TemporaryDirectory() as work:
+                    row['level10']=execute([args.pluginval,'--strictness-level','10','--random-seed','421',
+                                            '--timeout-ms','60000','--validate',bundle],work,folder/'level10.log')
+                    if row['level10']:
+                        print(f"Level 10 finding: {name} ({row['level10']})",flush=True)
             with tempfile.TemporaryDirectory() as work:
                 code=execute([args.probe,bundle],work,folder/'probe.log')
                 row['probe']=code
@@ -76,9 +84,9 @@ def main():
         w=csv.DictWriter(file,fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
         w.writeheader()
         w.writerows(rows)
-    lines=['|Plugin|pluginval|Probe|Observations|','|---|---:|---:|---|']
+    lines=['|Plugin|pluginval|Extra L10|Probe|Observations|','|---|---:|---:|---:|---|']
     for r in rows:
-        lines.append('|{plugin}|{pluginval}|{probe}|{flags}|'.format(**r))
+        lines.append('|{plugin}|{pluginval}|{level10}|{probe}|{flags}|'.format(**r))
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as s:
             print('\n'.join(lines),file=s)

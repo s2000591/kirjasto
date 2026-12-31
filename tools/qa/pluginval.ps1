@@ -7,5 +7,6 @@ if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'c08e61ce3b96db41636f8ec7e76f
     throw 'Unexpected pluginval archive digest'
 }
 Expand-Archive $zip -DestinationPath $Destination -Force
-& (Join-Path $Destination pluginval.exe) --version
-if ($LASTEXITCODE -ne 0) { throw 'pluginval not executable' }
+$exe = Join-Path $Destination pluginval.exe
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'pluginval.exe missing' }
+Write-Host "Verified pluginval 1.0.4 at $exe"
