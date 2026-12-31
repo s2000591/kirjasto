@@ -1,5 +1,7 @@
 # Kirjasto
 
+[Miksauksen yhteiset mittarit, dynamiikka ja kuuntelu](docs/Miksaus.md)
+
 Yhteiset suotimet, efektit ja rakennuspalikat omiin VST-syntikoihin (Kulmahiomakone, Happo, Rannikko …).
 Header-only C++17 ilman JUCE-riippuvuutta: `include/`. Kirjasto yhdistää aiemman
 `filtteri`-repon ja Happon efektiketjun.

@@ -1,0 +1,122 @@
+#pragma once
+#include "Inspection.h"
+
+namespace kfx::inspect {
+// Kaiser-like Blackman windowed sinc, 32 taps per phase. Not a certified meter.
+struct TruePeak {
+    static constexpr int half=16,N=32;
+    float coefficients[8][N]{};
+    Stereo buffer[2*N]{};
+    int pos=0;
+    void prepare(){
+        pos=0;std::fill_n(buffer,2*N,Stereo{});
+        for(int p=0;p<8;++p){
+            double sum=0;
+            for(int i=0;i<N;++i){
+                double x=(i-15)-p/8.,w=rv::kPi*x/16.;
+                double sinc=x==0?1:std::sin(rv::kPi*x)/(rv::kPi*x);
+                sum+=coefficients[p][i]=float(sinc*(.42+.5*std::cos(w)+.08*std::cos(2*w)));
+            }
+            for(float& v:coefficients[p])v/=float(sum);
+        }
+    }
+    template<class Fn> float scan(Stereo v,int factor,Fn fn){
+        buffer[pos]=buffer[pos+N]=v;pos=(pos+1)%N;
+        float maximum=0;
+        for(int p=0;p<8;p+=8/factor){
+            Stereo x=buffer[pos+15];
+            if(p){
+                x={};
+                for(int i=0;i<N;++i){
+                    float c=coefficients[p][i];auto s=buffer[pos+i];
+                    x.l+=s.l*c;x.r+=s.r*c;
+                }
+            }
+            maximum=std::max(maximum,peak(x));fn(x);
+        }
+        return maximum;
+    }
+    float tick(Stereo v,int factor=4){return scan(v,factor,[](Stereo){});}
+};
+// Detector runs ahead of the delayed signal. Conservatively hold the lowest
+// required gain for the full lookahead plus both interpolation wings.
+struct Ceiling {
+    TruePeak detector;
+    std::vector<Stereo> delay;
+    int pos=0,hold=0;
+    float gain=1,goal=1,step=0,env=1;
+    void prepare(double sr){
+        delay.assign(std::max(64,int(sr*.003)),{});
+        detector.prepare();pos=hold=0;gain=goal=env=1;step=0;
+    }
+    Stereo tick(Stereo v,float limit,float release,int factor){
+        int n=(int)delay.size();
+        auto out=delay[pos];delay[pos]=v;pos=(pos+1)%n;
+        float pk=detector.tick(v,factor);
+        float needed=std::min(1.f,.983f*limit/std::max(1e-10f,pk));
+        if(needed<1 && needed<=goal){
+            goal=needed;hold=n+16;
+            step=std::max(step,(gain-goal)/(n-32));
+        }
+        if(hold>0){
+            --hold;gain=std::max(goal,gain-step);
+            if(gain<=goal)step=0;
+        }else{
+            gain=std::min(needed,gain+(1-gain)*release);goal=gain;
+        }
+        env=std::min(gain,limit/std::max(1e-10f,peak(out)));
+        return {out.l*env,out.r*env};
+    }
+};
+struct Weight {
+    struct Section {
+        double b0=1,b1=0,b2=0,a1=0,a2=0,z1=0,z2=0;
+        double run(double x){
+            double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;
+        }
+    } shelf,hp;
+    void prepare(double sr){
+        double k=std::tan(rv::kPi*1681.974450955533/sr),q=.7071752369554196;
+        double h=std::pow(10.,3.999843853973347/20.),b=std::pow(h,.4996667741545416);
+        double d=1+k/q+k*k;
+        shelf={(h+b*k/q+k*k)/d,2*(k*k-h)/d,(h-b*k/q+k*k)/d,2*(k*k-1)/d,(1-k/q+k*k)/d};
+        k=std::tan(rv::kPi*38.13547087602444/sr);q=.5003270373238773;d=1+k/q+k*k;
+        hp={1,-2,1,2*(k*k-1)/d,(1-k/q+k*k)/d};
+    }
+    double tick(double x){double v=hp.run(shelf.run(x));return v*v;}
+};
+// Momentary 400 ms, short-term 3 s, integrated absolute and relative gates.
+// Histogram approximates the relative gate in 0.1 LU increments.
+struct Loudness {
+    Weight left,right;
+    double sum=0,total=0,buckets[30]{},energies[1000]{};
+    int counts[1000]{},frames=0,size=0,index=0,filled=0;
+    int64_t accepted=0;
+    float moment=-120,shortTerm=-120,integrated=-120;
+    static float lu(double x){return float(-.691+10*std::log10(std::max(x,1e-12)));}
+    void prepare(double sr){
+        *this={};left.prepare(sr);right.prepare(sr);size=std::max(1,int(std::round(sr*.1)));
+    }
+    bool tick(Stereo v,bool mono=false){
+        sum+=left.tick(v.l)+(mono?0:right.tick(v.r));
+        if(++frames<size)return false;
+        buckets[index]=sum/size;sum=0;frames=0;
+        index=(index+1)%30;filled=std::min(30,filled+1);
+        if(filled<4)return false;
+        double e=0,st=0;
+        for(int j=0;j<30;++j){
+            double x=buckets[(index+29-j)%30];if(j<4)e+=x*.25;st+=x/30;
+        }
+        moment=lu(e);if(filled==30)shortTerm=lu(st);
+        if(moment>=-70){
+            int bin=std::clamp(int(10*(moment+70)),0,999);
+            ++counts[bin];energies[bin]+=e;total+=e;++accepted;
+            int first=std::clamp(int(std::round((lu(total/accepted)+60)*10)),0,999);
+            double gated=0;int64_t n=0;
+            for(int i=first;i<1000;++i){gated+=energies[i];n+=counts[i];}
+            if(n)integrated=lu(gated/n);
+        }
+        return true;
+    }
+};
+}
