@@ -1,5 +1,7 @@
 name: testit
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -7,9 +9,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testit
         run: |
-          for t in tests/*_test.cpp; do
+          for t in tests/*_test.cpp tests/*Test.cpp; do
             n=$(basename "$t" .cpp)
             g++ -std=c++17 -O2 -Iinclude "$t" -o "$n"
             echo "== $n"; ./"$n" > "$n.log" 2>&1 || { cat "$n.log"; exit 1; }
             tail -3 "$n.log"
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DSP-reports
+          path: "*.log"
+  metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install numpy==2.2.6
+      - run: python tools/qa/test_metrics.py

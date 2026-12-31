@@ -1365,3 +1365,7 @@ Kaikki ideat (kirjaston palikat ja uudet syntikat) ovat tiedostossa [IDEAT.md](I
 ## Takaisku
 
 [Viisi stereoresonaattoria ja siirrettävä muunnosaste](docs/takaisku.md) tiedostossa `include/Takaisku.h`. Efektiketjun sovittimilla on myös reset() algoritminvaihtoa varten.
+
+## Automaattinen äänenlaadun testaus
+
+[AudioProbe, pluginval ja DSP-mittaukset](tools/qa/README.md)
