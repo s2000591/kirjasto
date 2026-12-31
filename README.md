@@ -2,6 +2,8 @@
 
 [Pluginien UI-ohje](docs/PluginUI.md) · [Siirtymäsuunnitelma](docs/PluginUI-migraatio.md) · [Galleria](examples/ui/) · [Ohje tekijöille](AGENTS.md)
 
+[Miksauksen yhteiset mittarit, dynamiikka ja kuuntelu](docs/Miksaus.md)
+
 Yhteiset suotimet, efektit ja rakennuspalikat omiin VST-syntikoihin (Kulmahiomakone, Happo, Rannikko …).
 DSP on C++17-otsakkeissa ilman JUCE-riippuvuutta. Käyttöliittymä on erikseen hakemistossa `include/ui/`. Kirjasto yhdistää aiemman
 `filtteri`-repon ja Happon efektiketjun.
@@ -1367,3 +1369,7 @@ Kaikki ideat (kirjaston palikat ja uudet syntikat) ovat tiedostossa [IDEAT.md](I
 ## Takaisku
 
 [Viisi stereoresonaattoria ja siirrettävä muunnosaste](docs/takaisku.md) tiedostossa `include/Takaisku.h`. Efektiketjun sovittimilla on myös reset() algoritminvaihtoa varten.
+
+## Automaattinen äänenlaadun testaus
+
+[AudioProbe, pluginval ja DSP-mittaukset](tools/qa/README.md)

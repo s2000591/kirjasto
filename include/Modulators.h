@@ -177,7 +177,7 @@ public:
     }
 
     void prepare (double sampleRate) { fs = sampleRate; reset(); }
-    void reset() { gL = gR = 1; freePpq = 0; }
+    void reset() { gL = gR = 1; freePpq = 0; activeStep=-1; }
     void setPattern (int idx) { pattern = std::clamp (idx, 0, numPatterns() - 1); }
     void setCustomMask (uint16_t m) { custom = m; }
     // askel iskuina (0.25 = 1/16), askelia 1..16, syvyys 0..1, portin pituus 0..1, attack ms, release ms, swing 0..1
@@ -208,6 +208,7 @@ public:
             else frac = (frac - swing) / (1.0 - swing);
         }
         const int i = (int) (((st % nSteps) + nSteps) % nSteps);
+        activeStep = i;
         const uint16_t m = pattern == numPatterns() - 1 ? custom : patternMask (pattern);
         const bool onL = ((m >> i) & 1) && frac < len;
         const int iR = (i + 1) % nSteps;
@@ -219,7 +220,10 @@ public:
         l = (float) (l * gL);
         r = (float) (r * (stereo > 0.5 ? gR : gL));
     }
+    int stepIndex() const { return activeStep; }
     double gainL() const { return gL; }
+private:
+    int activeStep=-1;
 
 private:
     double fs = 48000, stepB = 0.25, depth = 1, len = 0.5, att = 0.1, rel = 0.05, swing = 0, stereo = 0;
