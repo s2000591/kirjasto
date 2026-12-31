@@ -38,6 +38,11 @@ struct Original final:Component {
     }
 };
 using Surface=kh::ui::PluginSurface;
+struct DynamicExample final:kh::ui::ThemedPanel {
+    const kh::ui::Skin* current=nullptr;
+    DynamicExample(){setSize(700,300);}
+    void applySkin(const kh::ui::Skin* value)override{current=value;}
+};
 struct Window final:DocumentWindow {
     Window(Surface& ui):DocumentWindow("Vuohi UI",Colours::black,closeButton){
         setUsingNativeTitleBar(true);setContentNonOwned(&ui,true);centreWithSize(getWidth(),getHeight());setVisible(true);
@@ -83,6 +88,16 @@ struct Gallery final:JUCEApplication {
             Surface other(example,"other",{},root);
             require(other.currentTheme()=="contrast");
             other.selectTheme(2);require(other.currentTheme()=="contrast");
+            auto body=std::make_unique<DynamicExample>();
+            auto* observed=body.get();
+            Surface dynamic(example,"dynamic",{},root,std::move(body));
+            require(dynamic.parameterCount()==0&&observed->current==&kh::ui::skins[5]);
+            for(int i=0;i<6;++i){
+                dynamic.selectTheme(10+i);
+                require(observed->isVisible()&&observed->current==&kh::ui::skins[i]);
+            }
+            dynamic.selectTheme(2);
+            require(observed->current==nullptr&&observed->isVisible());
             require(std::abs(p->getValue()-0.73f)<0.001f);
         }catch(...){setApplicationReturnValue(1);}
         root.deleteRecursively();quit();

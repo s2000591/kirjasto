@@ -44,7 +44,8 @@ class ParameterPanel final:public juce::Component {
     std::vector<std::unique_ptr<ParameterTile>> tiles;
 public:
     static constexpr int row=138;
-    ParameterPanel(juce::AudioProcessor& p,KitLook& theme){
+    ParameterPanel(juce::AudioProcessor& p,KitLook& theme,bool build=true){
+        if(!build)return;
         for(auto* param:p.getParameters()){
             auto* ranged=dynamic_cast<juce::RangedAudioParameter*>(param);
             if(!ranged||(int(param->getCategory())>>16)==2)continue;

@@ -26,6 +26,11 @@ struct Appearance {
 inline juce::File appearanceFolder(){
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Vuohi/PluginUI");
 }
+// Use this body for dynamic editors whose controls depend on the algorithm.
+// A null palette means the product's own Original colours.
+struct ThemedPanel:juce::Component {
+    virtual void applySkin(const Skin* palette)=0;
+};
 class PluginSurface:public juce::AudioProcessorEditor {
 public:
     using Factory=std::function<std::unique_ptr<juce::Component>()>;
@@ -39,6 +44,7 @@ private:
     ParameterPanel panel;
     Factory makeOriginal;
     std::unique_ptr<juce::Component> original;
+    ThemedPanel* themed=nullptr; // non-owning, held by original
     juce::File localFile,globalFile;
     Appearance local,defaults;
     juce::String active;
@@ -49,9 +55,9 @@ private:
     void apply(){
         const bool inherit=local.theme=="default";
         active=inherit?defaults.theme:local.theme;
-        if(active=="default")active=makeOriginal?"original":"dark";
-        if(active=="original"&&!makeOriginal)active="dark";
-        const bool custom=active=="original";
+        if(active=="default")active=(makeOriginal||themed)?"original":"dark";
+        if(active=="original"&&!makeOriginal&&!themed)active="dark";
+        const bool custom=themed||active=="original";
         if(custom&&!original){
             original=makeOriginal();
             jassert(original!=nullptr);
@@ -61,11 +67,12 @@ private:
         if(original)original->setVisible(custom);
         const int index=skinIndex(active);
         look.apply(index);
+        if(themed)themed->applySkin(active=="original"?nullptr:&skins[index]);
         canvas.sendLookAndFeelChange();
         title.setColour(juce::Label::textColourId,juce::Colour(look.s.text));
-        themes.setSelectedId(inherit?1:custom?2:10+index,juce::dontSendNotification);
-        themes.changeItemText(1,juce::String("Default / ")+(defaults.theme=="original"&&makeOriginal?"Original":
-            defaults.theme=="default"&&makeOriginal?"Original":skins[skinIndex(defaults.theme)].name));
+        themes.setSelectedId(inherit?1:active=="original"?2:10+index,juce::dontSendNotification);
+        themes.changeItemText(1,juce::String("Default / ")+(defaults.theme=="original"&&(makeOriginal||themed)?"Original":
+            defaults.theme=="default"&&(makeOriginal||themed)?"Original":skins[skinIndex(defaults.theme)].name));
         const int percent=inherit?defaults.percent:local.percent;
         zoom.setSelectedId(percent,juce::dontSendNotification);
         auto display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
@@ -93,12 +100,17 @@ private:
 public:
     // The factory returns a body with its preferred size, never another host editor.
     PluginSurface(juce::AudioProcessor& p,const juce::String& stableId,Factory factory={},
-                  juce::File root=appearanceFolder())
-        :AudioProcessorEditor(p),panel(p,look),makeOriginal(std::move(factory)),
+                  juce::File root=appearanceFolder(),std::unique_ptr<ThemedPanel> body={})
+        :AudioProcessorEditor(p),panel(p,look,!body),makeOriginal(std::move(factory)),
          localFile(root.getChildFile("plugin-"+juce::File::createLegalFileName(stableId)+".xml")),
          globalFile(root.getChildFile("default.xml")),
          local(Appearance::read(localFile)),defaults(Appearance::read(globalFile)){
         jassert(stableId.isNotEmpty());
+        jassert(!body||!makeOriginal);
+        if(body){
+            themed=body.get();original=std::move(body);
+            canvas.addAndMakeVisible(*original);
+        }
         addAndMakeVisible(canvas);canvas.setLookAndFeel(&look);
         for(juce::Component* c:std::array<juce::Component*,5>{&title,&themes,&zoom,&global,&port})
             canvas.addAndMakeVisible(c);
@@ -106,10 +118,10 @@ public:
         title.setFont(juce::Font(juce::FontOptions(20.0f,juce::Font::bold)));
         themes.setName("Theme");zoom.setName("Scale");
         themes.addItem("Default",1);
-        if(makeOriginal)themes.addItem("Original",2);
+        if(makeOriginal||themed)themes.addItem("Original",2);
         for(int i=0;i<int(skins.size());++i)themes.addItem(skins[i].name,10+i);
         for(int v:Appearance::scales)zoom.addItem(juce::String(v)+"%",v);
-        if(p.getNumPrograms()>1){
+        if(!themed&&p.getNumPrograms()>1){
             canvas.addAndMakeVisible(programs);programs.setName("Program");
             for(int i=0;i<p.getNumPrograms();++i){
                 auto name=p.getProgramName(i);
