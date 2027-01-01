@@ -32,15 +32,20 @@ class ProgramBrowser final : public juce::Component, private juce::ListBoxModel,
         auto it = std::find_if(rows.begin(), rows.end(), [this](int i){ return entries[i].id == current; });
         return it == rows.end() ? -1 : int(it - rows.begin());
     }
+    // Keep Nordic case matching independent of the host's C locale.
+    static String fold(String s) {
+        return s.replaceCharacters(String::fromUTF8("ÄÖÅÆØ"),String::fromUTF8("äöåæø"));
+    }
     void rebuild() {
         rows.clear();
-        auto words = juce::StringArray::fromTokens(search.getText().trim(), false);
+        auto words = juce::StringArray::fromTokens(fold(search.getText().trim()), false);
         for (int i = 0; i < int(entries.size()); ++i) {
             const auto& p = entries[i];
             if (stars.getToggleState() && !p.favourite) continue;
             if (banks.getSelectedId() > 1 && banks.getText() != p.bank) continue;
             if (types.getSelectedId() > 1 && !p.types.contains(types.getText())) continue;
             auto text = p.name + " " + p.bank + " " + p.code + " " + p.group + " " + p.types.joinIntoString(" ");
+            text = fold(text);
             if (std::all_of(words.begin(), words.end(), [&](const String& w){ return text.containsIgnoreCase(w); }))
                 rows.push_back(i);
         }
