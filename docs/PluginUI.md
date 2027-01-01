@@ -194,3 +194,23 @@ Valitse tämä polku, jos perusruudukko näyttäisi samalla kertaa myös muiden 
 - Vanhasta `Vuohi/PluginUI`-kansiosta luettu teema ja koko säilyivät, ja uusi valinta tallentui uuteen kansioon vanhaa muuttamatta (Linux).
 
 **Kokeilematta:** toiminta DAWissa, ikkunan koko useammalla näytöllä ja vanhan kansion lukeminen oikeassa Windows-asennuksessa. Isäntäsovelluksen ikkunan koon ja automaation tarkistus kuuluu jokaisen tuotteen omaan käsikokeeseen.
+
+
+## Ohjelmaselain omaan paneeliin
+
+[ProgramBrowser.h](../include/ui/ProgramBrowser.h) tarvitsee vain juce_gui_basics-moduulin.
+Luo kh::ui::ProgramBrowser editorin jäsenenä ja lisää se lapsikomponentiksi (suositus vähintään 700 × 320).
+Käytä yksilöllistä, pysyvää kokonaislukua ohjelmatunnisteena. Pankki, näytettävä koodi, ryhmä ja useampi yhteinen äänityyppi ovat erillisiä kenttiä.
+
+```cpp
+browser.setPrograms({{12, "Aamu", "Factory", "A01", "Soft", {"Strings","Pad"}, false}});
+browser.onLoad = [this](int id){ processor.setCurrentProgram(id); };
+browser.onClose = [this]{ browser.setVisible(false); };
+browser.setCurrent(processor.getCurrentProgram());
+```
+
+Kutsu setCurrent myös DAW:n vaihtaessa ohjelmaa viestisäikeellä. Se ei laukaise onLoadia.
+Kytke onFavourite(int id, bool enabled) omiin asetuksiin ja anna tallennettu arvo viimeisenä kenttänä.
+step(±1) ja shuffle() toimivat suodatetussa listassa, clearFilters(true) näyttää kaikki suosikit.
+Soitin hoitaa kuuntelun ja projektitilan. Selain ei käsittele MIDIä eikä tiedostoja.
+[Kohdennettu testi](../tests/ProgramBrowser.cpp) käännetään JUCE 8:n GUI-sovelluksena omalla main-funktiolla ja include-hakupolulla.
