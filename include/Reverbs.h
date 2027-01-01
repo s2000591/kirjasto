@@ -56,6 +56,13 @@ inline double smoothstep (double a, double b, double x)
     const double t = std::clamp ((x - a) / (b - a), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
 }
+// sin (2 pi ph), kun 0 <= ph < 1. Virhe alle 1e-12, kuorma murto-osa std::sin-kutsusta: viivelinjojen modulaatioon.
+inline double sinVaihe (double ph)
+{
+    const double x = (ph > 0.75 ? ph - 1.0 : ph > 0.25 ? 0.5 - ph : ph) * (2.0 * kPi), q = x * x;
+    return x * (1.0 + q * (-1.0 / 6.0 + q * (1.0 / 120.0 + q * (-1.0 / 5040.0 + q * (1.0 / 362880.0 + q * (-1.0 / 39916800.0
+         + q * (1.0 / 6227020800.0 + q * (-1.0 / 1307674368000.0 + q * (1.0 / 355687428096000.0)))))))));
+}
 // silmukkavahvistus, jolla viive (näytteinä) vaimenee 60 dB ajassa t60
 inline double t60Gain (double delaySamples, double t60s, double fs)
 {
@@ -172,7 +179,7 @@ public:
             ph[i] += modRate * rateMul[i] / fs;
             if (ph[i] >= 1.0) ph[i] -= 1.0;
             double d = cur[i];
-            if (modDepth > 0) d += modDepth * (1.0 + std::sin (2.0 * kPi * ph[i]));
+            if (modDepth > 0) d += modDepth * (1.0 + sinVaihe (ph[i]));
             if (ext) d += ext[i];
             const double v = line[i].getf (d);
             lp[i] += aDamp * (v - lp[i]);
@@ -1774,7 +1781,7 @@ public:
         {
             cur[i] += 0.0005 * (tgt[i] - cur[i]);
             ph[i] += modRate * rate[i] / fs; if (ph[i] >= 1.0) ph[i] -= 1.0;
-            const double v = line[i].getf (cur[i] + modDepth * (1.0 + std::sin (2.0 * rv::kPi * ph[i])));
+            const double v = line[i].getf (cur[i] + modDepth * (1.0 + rv::sinVaihe (ph[i])));
             const double lo = xo[i].tick (v);
             double y = gLo[i] * lo + gHi[i] * (v - lo);
             y = dmp[i].tick (y);

@@ -7,14 +7,23 @@
 //                pimeämpi), ohjaa samaan aikaan 2-napaista alipäästöä ja voimakkuutta (Combi/LP/VCA)
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iterator>
+#if defined (__SSE2__) || defined (_M_X64) || defined (_M_AMD64)
+ #include <emmintrin.h>
+ #define KFX_WC_SSE2 1
+#endif
 
 namespace kfx
 {
+// std::floor ilman funktiokutsua: SSE2:ssa ei ole lattiakäskyä, joten tavallinen floor on kirjastokutsu.
+// Sama tulos, kun |x| < 2^63.
+inline double lattia(double x) { const double t = (double)(int64_t)x; return t - (x < t ? 1.0 : 0.0); }
+
 // sin(2*pi*ph)
 inline double sinPh(double ph)
 {
-    double x = ph - std::floor(ph + 0.5); // -0.5..0.5
+    double x = ph - lattia(ph + 0.5); // -0.5..0.5
     x *= 2.0;                             // -1..1 vastaa -pi..pi
     const double ax = std::abs(x) > 0.5 ? (x > 0 ? 1.0 - x : -1.0 - x) : x;
     const double z = ax * ax;
@@ -29,6 +38,34 @@ inline double sinFold(double x, double amount, double sym)
     const double f = sinPh(0.25 * (g * x + sym));
     return x + (f - x) * mix;
 }
+
+#if KFX_WC_SSE2
+// Samat kaksi näytettä kerrallaan. Tulos on bitilleen sama kuin yllä, kun |ph| < 2^31.
+inline __m128d lattia2(__m128d x)
+{
+    const __m128d t = _mm_cvtepi32_pd(_mm_cvttpd_epi32(x));
+    return _mm_sub_pd(t, _mm_and_pd(_mm_cmplt_pd(x, t), _mm_set1_pd(1.0)));
+}
+inline __m128d sinPh2(__m128d ph)
+{
+    const __m128d merkki = _mm_set1_pd(-0.0), puoli = _mm_set1_pd(0.5);
+    __m128d x = _mm_sub_pd(ph, lattia2(_mm_add_pd(ph, puoli)));
+    x = _mm_add_pd(x, x);
+    const __m128d yli = _mm_cmpgt_pd(_mm_andnot_pd(merkki, x), puoli);
+    const __m128d yksi = _mm_or_pd(_mm_and_pd(x, merkki), _mm_set1_pd(1.0));
+    const __m128d ax = _mm_or_pd(_mm_and_pd(yli, _mm_sub_pd(yksi, x)), _mm_andnot_pd(yli, x));
+    const __m128d z = _mm_mul_pd(ax, ax);
+    __m128d p = _mm_add_pd(_mm_set1_pd(2.55016403), _mm_mul_pd(z, _mm_set1_pd(-0.59926453)));
+    p = _mm_add_pd(_mm_set1_pd(-5.16771278), _mm_mul_pd(z, p));
+    return _mm_mul_pd(ax, _mm_add_pd(_mm_set1_pd(3.14159265358979), _mm_mul_pd(z, p)));
+}
+inline __m128d sinFold2(__m128d x, double amount, double sym)
+{
+    const __m128d g = _mm_set1_pd(1.0 + 11.0 * amount), mix = _mm_set1_pd(std::min(1.0, amount * 5.0));
+    const __m128d f = sinPh2(_mm_mul_pd(_mm_set1_pd(0.25), _mm_add_pd(_mm_mul_pd(g, x), _mm_set1_pd(sym))));
+    return _mm_add_pd(x, _mm_mul_pd(_mm_sub_pd(f, x), mix));
+}
+#endif
 
 struct Decim2
 {

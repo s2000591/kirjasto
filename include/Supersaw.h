@@ -68,8 +68,19 @@ public:
     float tick (double inc, double syncD = -1.0)
     {
         double out = 0.0;
-        for (int i = 0; i < N; ++i)
-            out += gain[i] * saw[i].tick (std::min (0.45, inc * ratio[i]), syncD, raw);
+        if (syncD < 0.0)
+            for (int i = 0; i < N; ++i)
+            {
+                // tavallinen näyte ilman reunaa suoraan: sama tulos kuin Saw::tick, mutta puolet laskuista
+                auto& v = saw[i];
+                const double d = std::min (0.45, inc * ratio[i]), p1 = v.ph + d;
+                if (p1 >= 1.0) { out += gain[i] * v.tick (d, syncD, raw); continue; }
+                out += gain[i] * v.y1;
+                v.ph = p1; v.y1 = 2.0 * p1 - 1.0;
+            }
+        else
+            for (int i = 0; i < N; ++i)
+                out += gain[i] * saw[i].tick (std::min (0.45, inc * ratio[i]), syncD, raw);
         if (! raw) return (float) out;
         // JP-8000:n ylipäästö perustaajuudella (TPT-SVF, Q 0,707); kerroin päivitetään vain sävelen muuttuessa
         if (std::abs (inc - incHp) > 1.0e-4 * inc)

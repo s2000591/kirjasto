@@ -30,6 +30,10 @@
 #include <array>
 #include <cmath>
 #include <algorithm>
+#if defined (__SSE2__) || defined (_M_X64) || defined (_M_AMD64)
+ #include <emmintrin.h>
+ #define KH_SSE2 1
+#endif
 
 namespace kh
 {
@@ -51,23 +55,7 @@ public:
     static constexpr int kHalf = kEven / 2;     // taitetut parit
     static constexpr int kMask = LEN - 1;
 
-    explicit HalfbandOs(double beta = 7.857)    // ~80 dB
-    {
-        const int c = (N - 1) / 2;
-        auto i0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; } return sum; };
-        double h[N]; double sum = 0.0;
-        for (int n = 0; n < N; ++n)
-        {
-            const int t = n - c;
-            const double sinc = (t == 0) ? 0.5 : ((t % 2) == 0 ? 0.0 : std::sin(kPi * 0.5 * t) / (kPi * t));
-            const double r = (double) t / c;
-            h[n] = sinc * i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(beta);
-            sum += h[n];
-        }
-        for (int k = 0; k < kHalf; ++k) e[(size_t) k] = h[2 * k] / sum;   // parilliset tapit, alkupuolisko (symmetrinen)
-        hc = h[c] / sum;
-        reset();
-    }
+    HalfbandOs() { reset(); }
 
     void reset() { up.fill(0.0); dnB.fill(0.0); dnA.fill(0.0); upPos = dnPos = 0; }
 
@@ -77,34 +65,78 @@ public:
     void upsample(double x, double& a, double& b)
     {
         upPos = (upPos + 1) & kMask;
-        up[(size_t) upPos] = x;
+        up[(size_t) upPos] = up[(size_t) (upPos + LEN)] = x;
         a = 2.0 * fold(up, upPos);
-        b = 2.0 * hc * up[(size_t) ((upPos - kDelay) & kMask)];
+        b = 2.0 * t->hc * up[(size_t) ((upPos - kDelay) & kMask)];
     }
 
     // two high-rate samples in -> one base-rate sample out
     double downsample(double a, double b)
     {
         dnPos = (dnPos + 1) & kMask;
-        dnA[(size_t) dnPos] = a;
+        dnA[(size_t) dnPos] = dnA[(size_t) (dnPos + LEN)] = a;
         dnB[(size_t) dnPos] = b;
         // lähtö otetaan a-näytteen hetkellä, jolloin kokonaisviive on kokonaisluku
-        return fold(dnA, dnPos) + hc * dnB[(size_t) ((dnPos - kDelay - 1) & kMask)];
+        return fold(dnA, dnPos) + t->hc * dnB[(size_t) ((dnPos - kDelay - 1) & kMask)];
     }
 
 private:
     static constexpr int kDelay = ((N - 1) / 2 - 1) / 2;   // keskitapin viive pareina
-    std::array<double, kHalf> e{};
-    double hc = 0.5;
-    std::array<double, LEN> up{}, dnB{}, dnA{};
+
+    // Kertoimet lasketaan kerran ohjelmaa kohti ja jaetaan kaikille (ennen 1.1.2027 jokainen suodin laski ne itse,
+    // mikä hidasti moniäänisten pluginien avaamista).
+    struct Taulu
+    {
+        std::array<double, kHalf> e{};   // parilliset tapit, alkupuolisko (symmetrinen)
+        double hc = 0.5;                 // keskitappi
+        Taulu()
+        {
+            constexpr double beta = 7.857;   // ~80 dB
+            const int c = (N - 1) / 2;
+            auto i0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; } return sum; };
+            double h[N]; double sum = 0.0;
+            for (int n = 0; n < N; ++n)
+            {
+                const int m = n - c;
+                const double sinc = (m == 0) ? 0.5 : ((m % 2) == 0 ? 0.0 : std::sin(kPi * 0.5 * m) / (kPi * m));
+                const double r = (double) m / c;
+                h[n] = sinc * i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(beta);
+                sum += h[n];
+            }
+            for (int k = 0; k < kHalf; ++k) e[(size_t) k] = h[2 * k] / sum;
+            hc = h[c] / sum;
+        }
+    };
+    static const Taulu& taulu() { static const Taulu x; return x; }
+    const Taulu* t = &taulu();
+    // up ja dnA kahteen kertaan peräkkäin: ikkuna on aina yhtenäinen eikä osoitteita tarvitse maskata
+    std::array<double, 2 * LEN> up{}, dnA{};
+    std::array<double, LEN> dnB{};
     int upPos = 0, dnPos = 0;
 
     // sum_k h[2k] buf[n - k], k = 0..kEven-1, symmetria: h[2k] = h[2 (kEven - 1 - k)]
-    double fold(const std::array<double, LEN>& buf, int pos) const
+    double fold(const std::array<double, 2 * LEN>& buf, int pos) const
     {
+        const double* hi = buf.data() + pos + LEN;
+        const double* lo = hi - (kEven - 1);
+        const double* e = t->e.data();
         double acc = 0.0;
-        for (int k = 0; k < kHalf; ++k)
-            acc += e[(size_t) k] * (buf[(size_t) ((pos - k) & kMask)] + buf[(size_t) ((pos - (kEven - 1) + k) & kMask)]);
+        int k = 0;
+#if KH_SSE2
+        __m128d s0 = _mm_setzero_pd(), s1 = _mm_setzero_pd();
+        auto pari = [&] (int i)
+        {
+            const __m128d a = _mm_loadu_pd(hi - i - 1);
+            return _mm_mul_pd(_mm_loadu_pd(e + i), _mm_add_pd(_mm_shuffle_pd(a, a, 1), _mm_loadu_pd(lo + i)));
+        };
+        // juuri kirjoitetut näytteet haetaan yksitellen: kahden luku heti yhden kirjoituksen perään olisi hidas
+        s0 = _mm_mul_pd(_mm_loadu_pd(e), _mm_add_pd(_mm_loadh_pd(_mm_load_sd(hi), hi - 1), _mm_loadu_pd(lo)));
+        for (k = 2; k + 4 <= kHalf; k += 4) { s1 = _mm_add_pd(s1, pari(k)); s0 = _mm_add_pd(s0, pari(k + 2)); }
+        for (; k + 2 <= kHalf; k += 2) s0 = _mm_add_pd(s0, pari(k));
+        s0 = _mm_add_pd(s0, s1);
+        acc = _mm_cvtsd_f64(_mm_add_sd(s0, _mm_unpackhi_pd(s0, s0)));
+#endif
+        for (; k < kHalf; ++k) acc += e[k] * (hi[-k] + lo[k]);
         return acc;
     }
 };

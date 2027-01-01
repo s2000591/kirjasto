@@ -1338,7 +1338,7 @@ public:
             for (int j = 0; j < 4; ++j)
             {
                 ph[c][j] += (0.11 + 0.07 * j) / fs; if (ph[c][j] >= 1.0) ph[c][j] -= 1.0;
-                s = ap[c][j].tickf ((float) s, apLen[c][j] * (1.0 + 0.04 * dMod * std::sin (2.0 * kPi * ph[c][j])));
+                s = ap[c][j].tickf ((float) s, apLen[c][j] * (1.0 + 0.04 * dMod * rv::sinVaihe (ph[c][j])));
             }
             if (! frozen) s = dc[c].tick (lp[c].tick (s));
             f[c] = (frozen ? 1.0 : fb) * s;

@@ -35,13 +35,29 @@ VCS3 ja Polivoks Kulmahiomakoneessa (8 ääntä, Laatu 4x): **VCS3 noin 90 → 4
 - VCS3: yksi jakolasku riviä kohti, tangentti kerran peruskellon näytettä kohti ja stereo samalla kertaa (`Suodin::processPair`, SSE2).
 - VCS3 eroaa vanhasta tavallisilla asetuksilla alle −110 dB. Kun reso on täysillä ja suodin värähtelee itse, aaltomuodon vaihe ajautuu erilleen, mutta taso ja spektri pysyvät. Vanha versio eroaa itsestään yhtä paljon, kun cutoff muuttuu 0,01 Hz.
 
+## Optimoinnit 1.1.2027
+
+273 ajon vertailussa 263 on bitilleen samoja. Suurin ero on Kukinta-kaiussa, −154 dB, ja muut ovat alle −185 dB.
+
+| Kohde | Ennen | Jälkeen | Mitä tehtiin |
+|---|---:|---:|---|
+| Ylinäytteistin `HalfbandOs`, 63 kerrointa | 23,3 ns | 12,2 ns | yhtenäinen ikkuna ja SSE2 |
+| sama, 23 ja 11 kerrointa | 9,8 ja 5,3 ns | 7,4 ja 4,5 ns | sama |
+| `HalfbandOs`, luonti | 7,3 µs | 0,05 µs | kertoimet lasketaan kerran ja jaetaan, moniääniset pluginit avautuvat nopeammin |
+| `Supersaw` | | | tavallinen näyte ilman reunaa suoraan, tulos sama |
+| `WestCoast.h` | | | `lattia` korvaa floor-kutsun, `sinPh2` ja `sinFold2` laskevat kaksi näytettä kerralla |
+| Sali, FDN-kaiut ja diffuusioviive | | | `rv::sinVaihe` (virhe alle 1e-12) korvaa std::sin-kutsun |
+
+- Pluginissa mitattuna (presetti tai asetus, osuus yhdestä ytimestä): Juniper "Kaukainen tähti" 65 → noin 25 %, Rannikko 12 → 6 %.
+- **Opittua:** SSE2:ssa ei ole lattiakäskyä, joten `std::floor` on kirjastokutsu. Sisimmässä silmukassa `(int64_t)`-muunnos on paljon kevyempi.
+- SSE2-polut ovat käytössä kaikilla x64-kääntäjillä. Muilla (Apple Silicon) käytetään tavallista polkua.
+
 ## Seuraavat ehdokkaat (ei tehty)
 
 1. **MS-20, MRG ja Big Muff / Octavia / TS808:** aika menee `tanh`- ja `asinh`-kutsuihin. Nopea likiarvo auttaisi, mutta muuttaa ääntä hieman, joten se vaatii kuuntelun.
 2. **Stereopari muille suotimille** (IR3109, Polivoks, MS-20): VCS3:n malli kelpaa. Arviolta kolmannes pois raskaimmista, ei muutosta ääneen.
 3. **Tangentti kerran peruskellon näytettä kohti** kaikissa klassikkosuotimissa: noin 5 %, ero ei kuulu.
-4. **Ylinäytteistimet** (`HalfbandOs`): SSE2 auttaisi kaikkia suotimia ja säröjä kerralla.
-5. **Spektriefektit:** oma FFT `std::complex`-tyypillä. Reaalisignaalin FFT puolittaisi muunnoksen työn.
+4. **Spektriefektit:** oma FFT `std::complex`-tyypillä. Reaalisignaalin FFT puolittaisi muunnoksen työn.
 
 Mittaamatta: RadioFx, Resonators efektiketjun ulkopuolella, rummut ja osa `syntikat/`-palikoista. Windowsin ja MSVC:n lukuja ei ole.
 
