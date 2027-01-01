@@ -27,6 +27,7 @@ Lisää GitHub Actionsin checkout-vaiheeseen `submodules: true`. Kirjaston päiv
 
 - [Kuorma](docs/Kuorma.md): kaikkien suotimien ja efektien mitattu kuorma, tehdyt optimoinnit ja seuraavat ehdokkaat.
 - [Säästötila soitossa, täysi laatu renderöinnissä](docs/Laatutilat.md): ohje kaikille plugineille, ja milloin huono laatu on osa soundia.
+- Mittaukset ja vertailut: [suotimien parannus](docs/suotimien-parannus.md), [MRG LPF/a demovideosta](docs/mrg-lpfa.md), [kaikujen kalibrointi](docs/kaikujen-kalibrointi.md) ja [Surge XT -vertailu](docs/surge-xt-vertailu.md).
 - `Suodin::processPair` laskee vasemman ja oikean samalla kertaa. Käytä sitä stereossa kahden `process`-kutsun sijaan.
 
 ## Turvaketju (`SafetyChain.h`, nimiavaruus `kh`)
